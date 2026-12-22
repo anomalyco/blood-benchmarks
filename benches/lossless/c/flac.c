@@ -140,7 +140,7 @@ int main(int argc, char **argv) {
     CHECK(argc >= 4);
     int enc = !strcmp(argv[1], "flac-encode");
     CHECK(enc ? argc == 8 : (argc == 4 && !strcmp(argv[1], "flac-decode")));
-    CHECK(!enc || !strcmp(argv[7], "5") || !strcmp(argv[7], "0"));
+    CHECK(!enc || !strcmp(argv[7], "5") || !strcmp(argv[7], "0") || !strcmp(argv[7], "8"));
     unsigned level = enc ? argv[7][0] - '0' : 0;
     unsigned channels = enc ? number(argv[4]) : 1;
     unsigned depth = enc ? number(argv[5]) : 16;

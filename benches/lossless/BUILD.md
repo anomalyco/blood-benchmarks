@@ -6,12 +6,12 @@
 
 Use Linux x86-64-v3 with Clang 21 (`clang-21`), NASM, GNU make, binutils, coreutils, GNU time (`/usr/bin/time`), util-linux, curl, xz, jq, Git, Bash and Python 3.11+ for `tomllib`. The [manifest](bench.toml) pins the compiler, Blood source, upstream releases, presets, input bytes and trial counts.
 
-Set `BLOOD_BIN` to `blood` extracted from the [Linux x86-64 release](https://github.com/anomalyco/blood/releases/tag/v0.0.16). Fetch the commit in the manifest into an existing Blood checkout. The [codec PR](https://github.com/anomalyco/blood/pull/10080) also retains that commit under `refs/pull/10080/head`.
+Set `BLOOD_BIN` to `blood` extracted from the [Linux x86-64 release](https://github.com/anomalyco/blood/releases/tag/v0.0.19). Fetch the pinned release tag (`v0.0.19`) in an existing clone of `anomalyco/blood`, or export `BLOOD_ARCHIVE` from it.
 
 ```sh
 export BLOOD_REPO=/path/to/blood-checkout
 export BLOOD_BIN=/path/to/blood
-git -C "$BLOOD_REPO" fetch origin refs/pull/10080/head
+git -C "$BLOOD_REPO" fetch origin tag v0.0.19
 bash benches/lossless/run.sh run.json
 jq -er -f benches/lossless/report.jq run.json
 ```
@@ -24,12 +24,12 @@ jq -er -f benches/lossless/report.jq run.json
 
 | Input | Conversion | Reference |
 |:--|:--|:--|
-| `cd`, `hd`, `speech` | Complete FLAC streams from the IETF subset (01 and 28) and Whisper’s JFK speech clip ↔ packed signed little-endian PCM | libFLAC at level 5 (default) and 0 (fast); one decode of the original stream per pair |
+| `cd`, `hd`, `speech` | Complete FLAC streams from the IETF subset (01 and 28) and Whisper’s JFK speech clip ↔ packed signed little-endian PCM | libFLAC at level 5 (default), 0 (fast), and 8 (max); one decode of the original stream per pair |
 | `park`, `rush`, `foreman` | First frame of Xiph’s Park Joy, Rush Hour and Foreman ↔ FFV1 configuration plus keyframe | FFmpeg level 3, default range coder, context 0, four slices with CRC, 8-bit planar YUV 4:2:0 |
 
 Range requests fetch each Y4M header and its first frame. The reference produces the raw audio or compressed video input once. SHA-256 pins these bytes as well as the downloads.
 
-Each process reads one input before starting a monotonic timer and writes the result after stopping it. The timer includes a fresh codec, allocation, prediction, checksums and conversion to an owned result. For FLAC the C driver packs the decoder’s planar integers and widens packed samples in blocks for the encoder. Both writers reserve output space up front. Blood uses the same fixed predictors and partitioned Rice coding in both comparisons.
+Each process reads one input before starting a monotonic timer and writes the result after stopping it. The timer includes a fresh codec, allocation, prediction, checksums and conversion to an owned result. For FLAC the C driver packs the decoder’s planar integers and widens packed samples in blocks for the encoder. Both writers reserve output space up front. Blood uses fixed and up to 12th-order linear predictors with partitioned Rice coding in all three comparisons.
 
 The video driver lends the input to FFmpeg through a read-only buffer reference. It retains the encoded packet, copies the small configuration record and packs the decoder’s planes into a contiguous result. Both decoders release their configuration state inside the timed region. Both encoders write an unknown sample aspect ratio as 0/0, as required by [RFC 9043 §§4.6.8–9](https://www.rfc-editor.org/rfc/rfc9043.html#section-4.6.8). FFmpeg 9.1 warns on that value even for its own output. The adapter checks for exactly one such warning per slice. Other warnings or errors fail the conversion, including errors followed by a concealed picture.
 
@@ -43,4 +43,4 @@ Before sampling, both decoders must recover every byte from the original compres
 
 These are **exploratory shared-VM results**. A lock excludes other copies of this suite for the same user on that CPU. There is no global load cap or exclusive CPU reservation. The results stay outside headline counts. Timings cover fresh codec calls. Container I/O, seeking, long-lived streams, color conversion, resampling and complete editing workflows need separate measurements.
 
-Run `bash benches/lossless/verify.sh` to check the committed receipt and regenerate the table in memory. This check needs no private checkout.
+Run `bash benches/lossless/verify.sh` to check the committed receipt and regenerate the table in memory. This check works offline with no network access.
