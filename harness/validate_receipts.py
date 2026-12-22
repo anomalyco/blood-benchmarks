@@ -163,13 +163,18 @@ def check_inconclusive_title(title: str, headline: dict[str, Any], *, label: str
 def main() -> int:
     ap = argparse.ArgumentParser(description="Validate receipts, charts, parity, and CI coverage.")
     ap.add_argument("--root", type=pathlib.Path, default=REPO_ROOT, help="Repository root directory")
-    ap.add_argument("--version", default=None, help="Blood version override (default: .blood-version)")
+    ap.add_argument(
+        "--version",
+        default=None,
+        help="Blood receipts version override (default: .blood-version if results exist, else latest results/vX.Y.Z)",
+    )
     args = ap.parse_args()
 
     root = args.root.resolve()
     ver_file = root / ".blood-version"
     pinned_version = ver_file.read_text(encoding="utf-8").strip() if ver_file.exists() else (args.version or "").strip()
-    version = (args.version or pinned_version).strip()
+    default_version = gen_site.default_receipts_version(root) if ver_file.exists() else pinned_version
+    version = (args.version or default_version).strip()
     res_root = root / "results"
     res_dir = res_root / f"v{version}"
     charts_dir = root / "site" / "charts"
@@ -201,7 +206,7 @@ def main() -> int:
 
     # Load chart specs from disk when pinned to `version`; otherwise build in memory so
     # `--version <older>` validates that release's specs without altering committed files.
-    charts_on_disk_match = version == pinned_version
+    charts_on_disk_match = version == default_version
     if not charts_on_disk_match and (charts_dir / "01-scoreboard.json").exists():
         sb_disk = load_strict(charts_dir / "01-scoreboard.json")
         if f"blood {version}" in str(sb_disk.get("kicker") or "").lower():
@@ -214,7 +219,7 @@ def main() -> int:
 
         specs = gen_charts.build_specs(root, version)
         chart_label = lambda name: f"in-memory chart {name}.json (v{version})"  # noqa: E731
-        print(f"Note: committed site/charts/ is pinned to v{pinned_version}; validating in-memory specs for v{version}.")
+        print(f"Note: committed site/charts/ is pinned to v{default_version}; validating in-memory specs for v{version}.")
 
     # 2. Chart 06 invariant: zero rows with value >= 1.0.
     gaps = specs.get("06-honest-gaps")
@@ -382,7 +387,7 @@ def main() -> int:
             errors.append(f"benches/{sname} declares unexpected non-empty ffi: in {st['ffi_packages']}.")
 
     # Flag any active-version receipt labeled measurement_tier="publishable" on a virtualized/noisy host or with non-bbench capture.
-    if res_dir.exists() and version == pinned_version:
+    if res_dir.exists() and version in (pinned_version, default_version):
         for p in sorted(res_dir.glob("*.json")):
             doc = load_strict(p)
             if not isinstance(doc, dict) or doc.get("measurement_tier") != "publishable":

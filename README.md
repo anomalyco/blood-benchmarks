@@ -2,7 +2,7 @@
 
 Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Rattle across classic language leaderboards, libraries, and CLI tools — including honest losses and noise disclosures.
 
-- **Compiler pin:** [`.blood-version`](.blood-version) (`0.0.17`). *(Note: pre-launch `v0.0.17` receipts pin the pre-publication source commit and compiler ID recorded inside each receipt; `v0.1.0` will be the first public `anomalyco/blood` release tarball with sibling `std-store/`, `bbench`, and pinned tarball SHA-256.)*
+- **Compiler pin:** [`.blood-version`](.blood-version) (`0.0.19`); **displayed receipts:** `results/v0.0.17/` (pre-launch captures; `v0.0.19` reruns in progress). `v0.0.19` is the first public `anomalyco/blood` release tarball.
 - **Compiler optimization:** As of Blood `v0.0.15` (`#7875`), plain `blood --release` defaults to LLVM `-O3` (matching `rustc --release` / `clang -O3`; `v0.0.13`–`v0.0.14` defaulted to `-O1` via `#4735`), while `blood --release --lto=thin` adds ThinLTO at `-O3`.
 - **Fairness contract:** [METHODOLOGY.md](METHODOLOGY.md).
 - **Interactive showcase:** [`site/index.html`](site/index.html) (dark mode, zero external dependencies).
@@ -176,7 +176,7 @@ blood-benchmarks/
 
 ## Quickstart: Verify & Reproduce
 
-> **Toolchain note:** [`.blood-version`](.blood-version) is pinned to `0.0.17`. `v0.1.0` will be the first public `anomalyco/blood` release tarball (shipping `blood`, sibling `std-store/`, and `bbench`). Step 1 works immediately on any machine with Python 3.11+ and `jq`; Steps 2–3 require the Blood toolchain (and `BLOOD_SRC` for repository-backed suites).
+> **Toolchain note:** [`.blood-version`](.blood-version) is pinned to `0.0.19` — the [`anomalyco/blood` `v0.0.19`](https://github.com/anomalyco/blood/releases/tag/v0.0.19) public release tarball. Step 1 works immediately on any machine with Python 3.11+ and `jq`; Steps 2–3 require the Blood toolchain (and `BLOOD_SRC` for repository-backed suites).
 
 ### 1. Verify committed receipts, charts, and site (Python 3.11+ and jq)
 
