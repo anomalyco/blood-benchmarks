@@ -1293,14 +1293,18 @@ def find_chart(explicit: str | None) -> str | None:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Generate site/charts/*.json specs (and PNGs) from benchmark receipts.")
     ap.add_argument("--root", type=pathlib.Path, default=REPO_ROOT, help="Repository root directory")
-    ap.add_argument("--version", default=None, help="Blood version override (default: .blood-version)")
+    ap.add_argument(
+        "--version",
+        default=None,
+        help="Blood receipts version override (default: .blood-version if results exist, else latest results/vX.Y.Z)",
+    )
     ap.add_argument("--chart", default=None, help="Path to the `chart` CLI (else $CHART_BIN, else `chart` on PATH)")
     ap.add_argument("--render", action="store_true", help="Render PNGs (implied by --chart or $CHART_BIN)")
     ap.add_argument("--check", action="store_true", help="Exit non-zero if committed specs are out of date")
     args = ap.parse_args()
 
     root = args.root.resolve()
-    version = (args.version or (root / ".blood-version").read_text(encoding="utf-8")).strip()
+    version = (args.version or gen_site.default_receipts_version(root)).strip()
     out_dir = root / "site" / "charts"
     specs = build_specs(root, version)
 

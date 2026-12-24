@@ -1749,8 +1749,10 @@ fn build_task(name: str) -> Mesh {
     mesh_new()
 }
 
-fn write_stdout(s: str) needs { std.sys.Stdio } {
-    let _ = std.sys.Stdio.write_out(s) catch { std.sys.IoError { .. } => () }
+fn write_stdout(s: str) -> u8 needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(s)?; 0 } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("error: stdout write failed"); 1 }
+    }
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
@@ -1758,7 +1760,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     let out_path = "/tmp/b7-bob2/out/b.glb"
     let i: u64 = 0
     while std.sys.Env.arg(i) is .Some(a) {
-        if a == "version" { write_stdout("blood-csg 0.1.0\n"); return 0 }
+        if a == "version" { return write_stdout("blood-csg 0.1.0\n") }
         else if a == "--task" { if std.sys.Env.arg(i + 1) is .Some(v) { task = v; i += 2; continue } }
         else if a == "--out" { if std.sys.Env.arg(i + 1) is .Some(v) { out_path = v; i += 2; continue } }
         i += 1
@@ -1774,5 +1776,4 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     }
     let total_us = t0.elapsed_ns() / 1000
     write_stdout("{\"task\":\"${task}\",\"eval_us\":${eval_us},\"total_us\":${total_us},\"verts\":${rep.verts},\"faces\":${rep.faces},\"tris\":${rep.tris},\"watertight\":${rep.watertight},\"boundary\":${rep.boundary},\"nonman\":${rep.nonman},\"shells\":${rep.shells},\"genus\":${rep.genus},\"volume\":${rep.volume},\"area\":${rep.area},\"glb\":${glb_len}}\n")
-    0
 }

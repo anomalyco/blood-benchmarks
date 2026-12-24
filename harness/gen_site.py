@@ -78,6 +78,30 @@ def _parse_version_tuple(version: str) -> tuple[int, int, int]:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
 
 
+_RELEASE_DIR_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
+
+
+def default_receipts_version(root: pathlib.Path) -> str:
+    """Return pinned .blood-version if its results dir exists, else latest results/vX.Y.Z."""
+    pinned = (root / ".blood-version").read_text(encoding="utf-8").strip()
+    res_root = root / "results"
+    if (res_root / f"v{pinned}").is_dir():
+        return pinned
+    if res_root.is_dir():
+        candidates: list[tuple[tuple[int, int, int], str]] = []
+        for entry in res_root.iterdir():
+            if not entry.is_dir():
+                continue
+            m = _RELEASE_DIR_RE.match(entry.name)
+            if m:
+                ver = m.group(1)
+                candidates.append((_parse_version_tuple(ver), ver))
+        if candidates:
+            candidates.sort()
+            return candidates[-1][1]
+    return pinned
+
+
 def _compiler_opt_note(version: str, *, fmt: str = "md", with_detail: bool = False) -> str:
     """Return the version-accurate Blood --release LLVM optimization disclosure."""
     vt = _parse_version_tuple(version)
@@ -5580,14 +5604,29 @@ def render_readme_block(
     return "\n".join(lines)
 
 
-def build_readme(root: pathlib.Path, block: str, meta: dict[str, Any]) -> str:
+def build_readme(
+    root: pathlib.Path,
+    block: str,
+    meta: dict[str, Any],
+    toolchain_version: str | None = None,
+) -> str:
     # README.md is fully generated; the markers stay so the receipt-driven block is easy to spot in diffs.
     wrapped = f"{BEGIN_MARKER}\n{block}\n{END_MARKER}"
+    pinned = (toolchain_version or meta["version"]).strip()
+    if pinned != meta["version"]:
+        compiler_pin_line = (
+            f"- **Compiler pin:** [`.blood-version`](.blood-version) (`{pinned}`); "
+            f"**displayed receipts:** `results/v{meta['version']}/` "
+            f"(pre-launch captures; `v{pinned}` reruns in progress). "
+            "`v0.0.19` is the first public `anomalyco/blood` release tarball.\n"
+        )
+    else:
+        compiler_pin_line = f"- **Compiler pin:** [`.blood-version`](.blood-version) (`{pinned}`).\n"
     return (
         "# blood-benchmarks\n\n"
         "Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Rattle "
         "across classic language leaderboards, libraries, and CLI tools — including honest losses and noise disclosures.\n\n"
-        f"- **Compiler pin:** [`.blood-version`](.blood-version) (`{meta['version']}`). *(Note: pre-launch `v{meta['version']}` receipts pin the pre-publication source commit and compiler ID recorded inside each receipt; `v0.1.0` will be the first public `anomalyco/blood` release tarball with sibling `std-store/`, `bbench`, and pinned tarball SHA-256.)*\n"
+        f"{compiler_pin_line}"
         f"- **Compiler optimization:** {_compiler_opt_note(meta['version'], fmt='md')}\n"
         "- **Fairness contract:** [METHODOLOGY.md](METHODOLOGY.md).\n"
         "- **Interactive showcase:** [`site/index.html`](site/index.html) (dark mode, zero external dependencies).\n"
@@ -5619,8 +5658,8 @@ def build_readme(root: pathlib.Path, block: str, meta: dict[str, Any]) -> str:
         "└── METHODOLOGY.md           # fairness rules & submission guide\n"
         "```\n\n"
         "## Quickstart: Verify & Reproduce\n\n"
-        f"> **Toolchain note:** [`.blood-version`](.blood-version) is pinned to `{meta['version']}`. "
-        "`v0.1.0` will be the first public `anomalyco/blood` release tarball (shipping `blood`, sibling `std-store/`, and `bbench`). "
+        f"> **Toolchain note:** [`.blood-version`](.blood-version) is pinned to `{pinned}` — "
+        f"the [`anomalyco/blood` `v{pinned}`](https://github.com/anomalyco/blood/releases/tag/v{pinned}) public release tarball. "
         "Step 1 works immediately on any machine with Python 3.11+ and `jq`; Steps 2–3 require the Blood toolchain (and `BLOOD_SRC` for repository-backed suites).\n\n"
         "### 1. Verify committed receipts, charts, and site (Python 3.11+ and jq)\n\n"
         "```sh\n"
@@ -7153,12 +7192,18 @@ def render_html(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate README.md and site/index.html from benchmark receipts.")
     parser.add_argument("--root", type=pathlib.Path, default=REPO_ROOT, help="Repository root directory")
-    parser.add_argument("--version", type=str, default=None, help="Blood version override (default: .blood-version)")
+    parser.add_argument(
+        "--version",
+        type=str,
+        default=None,
+        help="Blood receipts version override (default: .blood-version if results exist, else latest results/vX.Y.Z)",
+    )
     parser.add_argument("--check", action="store_true", help="Exit non-zero if README.md or site/index.html are out of date")
     args = parser.parse_args()
 
     root = args.root.resolve()
-    version = (args.version or (root / ".blood-version").read_text(encoding="utf-8")).strip()
+    toolchain_version = (root / ".blood-version").read_text(encoding="utf-8").strip()
+    version = (args.version or default_receipts_version(root)).strip()
     headlines, workloads, meta = parse_all(root, version)
     specs = load_chart_specs(root, version)
     tiger = tiger_facts(root, version)
@@ -7170,7 +7215,7 @@ def main() -> int:
         )
 
     readme_block = render_readme_block(headlines, workloads, meta, specs)
-    readme_out = build_readme(root, readme_block, meta)
+    readme_out = build_readme(root, readme_block, meta, toolchain_version=toolchain_version)
     html_out = render_html(headlines, workloads, meta, render_story(root, specs, tiger), specs=specs)
 
     readme_path = root / "README.md"

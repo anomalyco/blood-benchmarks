@@ -1090,8 +1090,10 @@ fn render_serial(nodes: [Node], tris: [Tri], attrs: [TriAttr], mats: [Mat], sp: 
     }
 }
 
-fn write_stdout(s: str) needs { std.sys.Stdio } {
-    let _ = std.sys.Stdio.write_out(s) catch { std.sys.IoError { .. } => () }
+fn write_stdout(s: str) -> u8 needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(s)?; 0 } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("error: stdout write failed"); 1 }
+    }
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
@@ -1105,8 +1107,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     let i: u64 = 0
     while std.sys.Env.arg(i) is .Some(a) {
         if a == "version" {
-            write_stdout("blood-pt 0.1.0\n")
-            return 0
+            return write_stdout("blood-pt 0.1.0\n")
         } else if a == "--scene" {
             if std.sys.Env.arg(i + 1) is .Some(v) { scene = v; i += 2; continue }
         } else if a == "--spp" {
@@ -1197,5 +1198,4 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     }
     let total_us = t0.elapsed_ns() / 1000
     write_stdout("render ${sp.w}x${sp.h} spp=${sp.spp} bounces=${sp.bounces} tris=${bvh.tris.len()} threads=${threads} bvh=${bvh_us}us trace=${trace_us}us total=${total_us}us\n")
-    0
 }
