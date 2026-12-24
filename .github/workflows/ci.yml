@@ -25,6 +25,7 @@ on:
           - compile-time
           - csv
           - float-url
+          - grep
           - http
           - http-c10k
           - image
@@ -119,8 +120,9 @@ jobs:
       - name: Check harness scripts syntax
         run: |
           sh -n harness/run.sh
+          sh -n benches/grep/run.sh
           bash benches/lossless/verify.sh
-          python3 -m py_compile harness/gen_site.py harness/gen_charts.py harness/validate_receipts.py
+          python3 -m py_compile harness/gen_site.py harness/gen_charts.py harness/validate_receipts.py benches/grep/run_grep.py
 
       - name: Verify chart specs are up to date
         run: python3 -B harness/gen_charts.py --check
@@ -176,6 +178,8 @@ jobs:
               - 'benches/csv/**'
             float-url:
               - 'benches/float-url/**'
+            grep:
+              - 'benches/grep/**'
             http:
               - 'benches/http/**'
             http-c10k:
