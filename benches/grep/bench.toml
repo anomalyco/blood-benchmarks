@@ -1,0 +1,83 @@
+[benchmark]
+name = "grep"
+title = "bgrep vs ripgrep 16.0.0 - 28-search real-corpus suite (Linux 6.12 + 1 GB OpenSubtitles)"
+category = "cli-tools"
+tier = "idiomatic-safe"
+unsafe_allowed = false
+custom_c_ffi_allowed = false
+external_wrapper = true
+blood_repo_dep = true
+blood_repo_ref = "v0.0.21"
+blood_commit = "37743b769c9addf5c6ed0357caede6d6e8979992"
+blood_version = "0.0.21"
+cpu_target = "x86-64-v3"
+status = "pending"
+description = "Reproducible 28-search benchmark comparing zero-unsafe Blood bgrep (v0.0.21) against ripgrep 16.0.0 across three rival builds (official musl release, matched x86-64-v3 glibc, and unrestricted target-cpu=native glibc, plus per-case rg-best). Covers the 18 classic Linux 6.12 and 1 GB OpenSubtitles searches plus 10 diagnostic cases (.gitignore via --no-require-git, --files walk, -l, high-output pipe drain, zero-match exit 1, -C 2 context, --no-mmap, -z gzip, and UTF-8 case folding). Timed stdout is always drained through a real pipe (never /dev/null), with a tiny C spawner for accurate peak RSS and Linux perf_event_open PMU counters, busy-jiffy steal probing, an A/A noise control, and strict SHA-256 + exit-code parity."
+
+[source]
+repo = "https://github.com/anomalyco/blood"
+subpath = "apps/bgrep"
+tag = "v0.0.21"
+commit = "37743b769c9addf5c6ed0357caede6d6e8979992"
+visibility = "public"
+notes = "bgrep is built from anomalyco/blood at the pinned tag (or BLOOD_SRC with ALLOW_UNPINNED_SRC=1). Pass --smoke to run.sh for a fast offline self-test on a synthetic fixture."
+
+[runner]
+command = "sh benches/grep/run.sh"
+script = "benches/grep/run_grep.py"
+spawner = "benches/grep/pmu_spawn.c"
+cases = "benches/grep/cases.json"
+schema = "blood-benchmarks.grep.v1"
+order = "rotated-reversed"
+default_runs = 10
+default_warmup = 2
+default_max_load = 0.5
+default_pin_cpu = 2
+default_drain_cpu = 3
+stdout_mode = "pipe"
+common_flags = ["--no-config", "--color=never", "--no-heading"]
+env = { BGREP_NO_CACHE = "1", LC_ALL = "C", TZ = "UTC" }
+parity_mode = "sorted-line-sha256-or-exact-plus-exit-code"
+
+[rivals.rg_musl]
+name = "rg-musl"
+version = "16.0.0"
+min_version = "16.0.0"
+url = "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0"
+notes = "Official upstream static musl release binary (+pcre2)."
+
+[rivals.rg_v3]
+name = "rg-v3"
+version = "16.0.0"
+crate = "ripgrep"
+features = ["pcre2"]
+rustflags = "-C target-cpu=x86-64-v3"
+notes = "Strictly ISA-matched glibc build against bgrep-v3 (BLOOD_CPU=x86-64-v3)."
+
+[rivals.rg_native]
+name = "rg-native"
+version = "16.0.0"
+crate = "ripgrep"
+features = ["pcre2"]
+rustflags = "-C target-cpu=native"
+notes = "Unrestricted host-native glibc build (includes AVX-512 where the host supports it)."
+
+[corpora.linux_6_12]
+url = "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz"
+archive_sha256 = "b1a2562be56e42afb3f8489d4c2a7ac472ac23098f1ef1c1e40da601f54625eb"
+notes = "The tarball contains no .git directory; both bgrep and rg default to --require-git, so core18 linux cases measure raw tree walk and extra cases linux_11/linux_12 pass --no-require-git to exercise .gitignore matching."
+
+[corpora.opensubtitles_en_1g]
+url = "https://object.pouta.csc.fi/OPUS-OpenSubtitles/v2016/mono/en.txt.gz"
+bytes = 1000000000
+sha256 = "5631cfa8c1980c75ce5108161a515511255042789b1eb6a388b8c7ba47c98197"
+notes = "First 1,000,000,000 uncompressed bytes of OPUS OpenSubtitles v2016 mono/en.txt.gz. en_100m.txt.gz is derived deterministically via head -c 100000000 | gzip -n -6."
+
+[caveats]
+items = [
+  "Pending first locked bare-metal receipt under results/; no numbers are published yet.",
+  "In default mode, single-file OpenSubtitles cases are tagged asymmetric-single-file: bgrep stripes a single large file across parallel pread workers by default, while ripgrep searches a single file on 1 thread (and uses mmap). Use t1 (-j1) for strictly matched 1T concurrency on single files.",
+  "bgrep-v3 and rg-v3 are ISA-matched (x86-64-v3). rg-native is unrestricted (target-cpu=native) and may emit AVX-512 instructions; set INCLUDE_BGREP_NATIVE=1 to also build bgrep with BLOOD_CPU=native.",
+  "Shared-host cloud VMs can show 0% idle steal yet 20-60% busy-jiffy steal. publication_tier is only marked publishable when runs >= 10, locked, max_load <= 0.5, parity_ok, and both busy-probe and timed-window steal stay below 1.0%.",
+]
