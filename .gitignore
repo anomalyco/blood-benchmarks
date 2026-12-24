@@ -12,6 +12,7 @@ out/
 benches/*/data/generated/
 .DS_Store
 benches/csv/data/
+benches/grep/data/
 *.log
 *.out
 __pycache__/
