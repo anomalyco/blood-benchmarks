@@ -12,18 +12,18 @@ verifier = "cmp and SHA-256 of the full independently decoded PCM or YUV, empty 
 
 [blood]
 repo = "https://github.com/anomalyco/blood"
-visibility = "private"
-commit = "4347b1be90bb0f1c08cd09d8eaeb232165c57ac7"
-source_sha256 = "bc246a867a15b2c915f6cbc45d848e64811e5b0cca4c77ab588cd7ec4519276f"
-seed = "v0.0.16"
-binary_sha256 = "f7de0b3a6b4c96dacf1c54a20c644e4291cb43a79b18ddca17c47c8a80d09ff2"
+visibility = "public"
+commit = "2d107f137191b2c89b36998034017627a48fbf34"
+source_sha256 = "c56ba409590fe1bc5f0cc27e4c9c205a04b1421026f6517f5b76a2f64e964642"
+seed = "v0.0.19"
+binary_sha256 = "64eca06fd298496edcc7b99600f6f7dbee20939b64cfa46b2c255155e76c573d"
 cpu = "x86-64-v3"
 flags = ["--release", "--opt=3", "--lto=off", "--pgo=off"]
 
 [flac]
 url = "https://downloads.xiph.org/releases/flac/flac-1.5.0.tar.xz"
 sha256 = "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920"
-levels = [5, 0]
+levels = [5, 0, 8]
 
 [ffv1]
 blood_configuration_sha256 = "95b2291c465d74b5e302c835b5fb98a81bf062c38c02bc7020fee23dc73dc395"

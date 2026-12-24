@@ -16,7 +16,7 @@ sources=$(find "${paths[@]}" -type f -print0 | sort -z | xargs -0 sha256sum | sh
 mkdir toolchain
 cp "$BLOOD_BIN" toolchain/blood
 printf '%s  toolchain/blood\n' "$(jq -er .blood.binary_sha256 manifest.json)" | sha256sum -c -
-export BLOOD_STD_STORE=0 BLOOD_OBJ_CACHE=0 BLOOD_CC="$CC" BLOOD_JOBS="$JOBS"
+export BLOOD_TOOLCHAIN=local BLOOD_STD_STORE=0 BLOOD_OBJ_CACHE=0 BLOOD_CC="$CC" BLOOD_JOBS="$JOBS"
 BLOOD_CPU=$(jq -er .blood.cpu manifest.json)
 export BLOOD_CPU
 mapfile -t flags < <(jq -er '.blood.flags[]' manifest.json)

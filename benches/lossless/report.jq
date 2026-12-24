@@ -1,4 +1,4 @@
-# jq -er -f benches/lossless/report.jq results/v0.0.16/lossless.json
+# jq -er -f benches/lossless/report.jq results/v0.0.19/lossless.json
 def two: (. * 100 | round) / 100;
 def interval: "[\(.ci_lo|two), \(.ci_hi|two)]";
 def release: split("/")[-1] | rtrimstr(".tar.xz");
@@ -62,7 +62,7 @@ if .schema != "lossless.v1" or ($plan.workload|length) == 0
 then error("incomplete lossless.v1 receipt") else . end |
 "# Lossless codec results",
 "",
-"**Exploratory, shared VM.** [Blood source `\($plan.blood.commit[0:10])`](\($plan.blood.repo)/tree/\($plan.blood.commit)) (private), built with compiler \($plan.blood.seed). References: \($plan.flac.url|release) and \($plan.ffv1.url|release). One thread on CPU \(.pinned_cpu). Peak one-minute load: \([.rows[]|.control_load_1m[],.paired_load_1m[]]|max). These results are excluded from headline counts.",
+"**Exploratory, shared VM.** [Blood source `\($plan.blood.commit[0:10])`](\($plan.blood.repo)/tree/\($plan.blood.commit))\(if $plan.blood.visibility == "public" then "" else " (\($plan.blood.visibility))" end), built with compiler \($plan.blood.seed). References: \($plan.flac.url|release) and \($plan.ffv1.url|release). One thread on CPU \(.pinned_cpu). Peak one-minute load: \([.rows[]|.control_load_1m[],.paired_load_1m[]]|max). These results are excluded from headline counts.",
 "",
 "Each cell measures a fresh conversion in memory. Arrows show reference → Blood. Times are medians. The paired ratio and 95% interval come from bbench; above one favors Blood. A/A runs the reference twice. The verdict is the statistical result for the pair. Wide or bimodal controls make a lead less certain.",
 "",
