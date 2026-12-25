@@ -81,7 +81,7 @@ pub enum RunOutcome {
 
 /// Mutable replay + buffered WAL state for one active workflow execution.
 /// Reusable across workflows via `prepare_fresh` to avoid per-workflow allocations.
-/// Guarded via `Shared<Mutex<Box<ReplayState>>>` so `with_mutex` moves a 24-byte `Box` handle
+/// Guarded via `Shared<Mutex<Box<ReplayState>>>` so `with_mutex` moves an 8-byte `Box` handle
 /// instead of copying the full 216-byte struct on every lock/unlock.
 pub struct ReplayState {
     workflow_id: u64
@@ -308,8 +308,9 @@ pub fn st_start_fresh(
     start_ms: u64,
 ) fails { WorkflowError } {
     let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<(), WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<(), WorkflowError> {
-        b.slot[0].prepare_fresh(workflow_id, workflow_name, seed, start_ms)
-        try { b.slot[0].begin(seed)?; .Ok(()) } catch { e => .Err(e) }
+        let slot = b.view_of_mut()
+        slot[0].prepare_fresh(workflow_id, workflow_name, seed, start_ms)
+        try { slot[0].begin(seed)?; .Ok(()) } catch { e => .Err(e) }
     })
     unwrap_wf<()>(move r)?
 }
@@ -319,8 +320,9 @@ pub fn st_rewind_and_begin(
     seed: u64,
 ) fails { WorkflowError } {
     let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<(), WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<(), WorkflowError> {
-        b.slot[0].rewind_for_replay()
-        try { b.slot[0].begin(seed)?; .Ok(()) } catch { e => .Err(e) }
+        let slot = b.view_of_mut()
+        slot[0].rewind_for_replay()
+        try { slot[0].begin(seed)?; .Ok(()) } catch { e => .Err(e) }
     })
     unwrap_wf<()>(move r)?
 }
@@ -331,10 +333,11 @@ pub fn st_complete_and_rewind(
     seed: u64,
 ) fails { WorkflowError } {
     let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<(), WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<(), WorkflowError> {
+        let slot = b.view_of_mut()
         try {
-            b.slot[0].complete(output)?
-            b.slot[0].rewind_for_replay()
-            b.slot[0].begin(seed)?
+            slot[0].complete(output)?
+            slot[0].rewind_for_replay()
+            slot[0].begin(seed)?
             .Ok(())
         } catch { e => .Err(e) }
     })
@@ -357,24 +360,25 @@ pub fn st_complete_and_next(
     next_wf_name: str,
 ) needs { std.sys.Fs } fails { WorkflowError } {
     let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<(), WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<(), WorkflowError> {
+        let slot = b.view_of_mut()
         try {
-            b.slot[0].complete(output)?
+            slot[0].complete(output)?
             match action {
                 .FlushOnly => {
-                    flush_state_wal(mut b.slot[0], mut sink) catch {
+                    flush_state_wal(mut slot[0], mut sink) catch {
                         err => fail .WalIo { detail: wal_error_summary(err) }
                     }
                 }
                 .StartNext(next_id) => {
-                    b.slot[0].prepare_fresh(next_id, next_wf_name, next_id, 0)
-                    b.slot[0].begin(next_id)?
+                    slot[0].prepare_fresh(next_id, next_wf_name, next_id, 0)
+                    slot[0].begin(next_id)?
                 }
                 .FlushAndStartNext(next_id) => {
-                    flush_state_wal(mut b.slot[0], mut sink) catch {
+                    flush_state_wal(mut slot[0], mut sink) catch {
                         err => fail .WalIo { detail: wal_error_summary(err) }
                     }
-                    b.slot[0].prepare_fresh(next_id, next_wf_name, next_id, 0)
-                    b.slot[0].begin(next_id)?
+                    slot[0].prepare_fresh(next_id, next_wf_name, next_id, 0)
+                    slot[0].begin(next_id)?
                 }
             }
             .Ok(())
@@ -385,14 +389,16 @@ pub fn st_complete_and_next(
 
 pub fn st_begin(st: std.sync.Shared<std.sync.Mutex<Box<ReplayState>>>, seed: u64) fails { WorkflowError } {
     let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<(), WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<(), WorkflowError> {
-        try { b.slot[0].begin(seed)?; .Ok(()) } catch { e => .Err(e) }
+        let slot = b.view_of_mut()
+        try { slot[0].begin(seed)?; .Ok(()) } catch { e => .Err(e) }
     })
     unwrap_wf<()>(move r)?
 }
 
 pub fn st_complete(st: std.sync.Shared<std.sync.Mutex<Box<ReplayState>>>, output: str) fails { WorkflowError } {
     let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<(), WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<(), WorkflowError> {
-        try { b.slot[0].complete(output)?; .Ok(()) } catch { e => .Err(e) }
+        let slot = b.view_of_mut()
+        try { slot[0].complete(output)?; .Ok(()) } catch { e => .Err(e) }
     })
     unwrap_wf<()>(move r)?
 }
@@ -403,7 +409,8 @@ pub fn st_fire_timer(
     fire_at_ms: u64,
 ) -> bool fails { WorkflowError } {
     let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<bool, WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<bool, WorkflowError> {
-        try { .Ok(b.slot[0].fire_timer(timer_seq, fire_at_ms)?) } catch { e => .Err(e) }
+        let slot = b.view_of_mut()
+        try { .Ok(slot[0].fire_timer(timer_seq, fire_at_ms)?) } catch { e => .Err(e) }
     })
     unwrap_wf<bool>(move r)?
 }
@@ -414,7 +421,8 @@ pub fn st_fire_timer(
 pub layer WorkflowLayer(move st: std.sync.Shared<std.sync.Mutex<Box<ReplayState>>>): WorkflowCtx {
     fn step(key: str, body: || -> str) -> str fails { WorkflowError } {
         let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<str, WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<str, WorkflowError> {
-            try { .Ok(step_locked(mut b.slot[0], key, body)?) } catch { e => .Err(e) }
+            let slot = b.view_of_mut()
+            try { .Ok(step_locked(mut slot[0], key, body)?) } catch { e => .Err(e) }
         })
         unwrap_wf<str>(move r)?
     }
@@ -425,36 +433,39 @@ pub layer WorkflowLayer(move st: std.sync.Shared<std.sync.Mutex<Box<ReplayState>
         body: || -> Result<str, str>,
     ) -> Result<str, str> fails { WorkflowError } {
         let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<Result<str, str>, WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<Result<str, str>, WorkflowError> {
-            try { .Ok(step_attempt_locked(mut b.slot[0], key, attempt, body)?) } catch { e => .Err(e) }
+            let slot = b.view_of_mut()
+            try { .Ok(step_attempt_locked(mut slot[0], key, attempt, body)?) } catch { e => .Err(e) }
         })
         unwrap_wf<Result<str, str>>(move r)?
     }
 
     fn sleep(ms: u64) fails { WorkflowError } {
         let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<(), WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<(), WorkflowError> {
-            try { sleep_locked(mut b.slot[0], ms)?; .Ok(()) } catch { e => .Err(e) }
+            let slot = b.view_of_mut()
+            try { sleep_locked(mut slot[0], ms)?; .Ok(()) } catch { e => .Err(e) }
         })
         unwrap_wf<()>(move r)?
     }
 
     fn now() -> u64 {
-        std.sync.Shared.with_mutex<Box<ReplayState>, u64>(st, |mut b: Box<ReplayState>| -> u64 { b.slot[0].now_ms })
+        std.sync.Shared.with_mutex<Box<ReplayState>, u64>(st, |mut b: Box<ReplayState>| -> u64 { b.view().now_ms })
     }
 
     fn random() -> u64 fails { WorkflowError } {
         let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<u64, WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<u64, WorkflowError> {
+            let slot = b.view_of_mut()
             try {
-                if b.slot[0].cursor < b.slot[0].history.events.len() {
+                if slot[0].cursor < slot[0].history.events.len() {
                     let v = {
-                        let ev = b.slot[0].history.events[b.slot[0].cursor]
+                        let ev = slot[0].history.events[slot[0].cursor]
                         check_replay_match(ev, .RandomGenerated, "rand", 0, false)?
                         ev.aux_u64
                     }
-                    b.slot[0].cursor += 1
+                    slot[0].cursor += 1
                     .Ok(v)
                 } else {
-                    let v = splitmix64_next(mut b.slot[0].rng_state)
-                    let _ = append_live(mut b.slot[0], .RandomGenerated, v, "rand", "")?
+                    let v = splitmix64_next(mut slot[0].rng_state)
+                    let _ = append_live(mut slot[0], .RandomGenerated, v, "rand", "")?
                     .Ok(v)
                 }
             } catch { e => .Err(e) }
@@ -464,14 +475,16 @@ pub layer WorkflowLayer(move st: std.sync.Shared<std.sync.Mutex<Box<ReplayState>
 
     fn signal(name: str) -> Option<str> fails { WorkflowError } {
         let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<Option<str>, WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<Option<str>, WorkflowError> {
-            try { .Ok(signal_locked(mut b.slot[0], name, true)?) } catch { e => .Err(e) }
+            let slot = b.view_of_mut()
+            try { .Ok(signal_locked(mut slot[0], name, true)?) } catch { e => .Err(e) }
         })
         unwrap_wf<Option<str>>(move r)?
     }
 
     fn wait_signal(name: str) -> str fails { WorkflowError } {
         let r = std.sync.Shared.with_mutex<Box<ReplayState>, Result<Option<str>, WorkflowError>>(st, |mut b: Box<ReplayState>| -> Result<Option<str>, WorkflowError> {
-            try { .Ok(signal_locked(mut b.slot[0], name, false)?) } catch { e => .Err(e) }
+            let slot = b.view_of_mut()
+            try { .Ok(signal_locked(mut slot[0], name, false)?) } catch { e => .Err(e) }
         })
         match unwrap_wf<Option<str>>(move r)? {
             .Some(v) => v
