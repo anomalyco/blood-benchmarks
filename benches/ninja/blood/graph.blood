@@ -71,6 +71,7 @@ pub fn io_err_str(prefix: str, path: str, kind: std.sys.IoKind) -> str {
     let reason = match kind {
         std.sys.IoKind.NotFound => "No such file or directory",
         std.sys.IoKind.Denied => "Permission denied",
+        std.sys.IoKind.NotPermitted => "Operation not permitted",
         std.sys.IoKind.Exists => "File exists",
         std.sys.IoKind.NotDir => "Not a directory",
         std.sys.IoKind.IsDir => "Is a directory",
