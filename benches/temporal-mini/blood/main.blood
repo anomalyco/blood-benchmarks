@@ -192,8 +192,9 @@ fn simulate_saga_30d(
     write_wal_header(mut wal_bytes)
 
     std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-        bx.slot[0].prepare_fresh(100, "saga_30d", 0xCAFE_BABE, 1000)
-        bx.slot[0].crash_after_live = crash_at
+        let slot = bx.view_of_mut()
+        slot[0].prepare_fresh(100, "saga_30d", 0xCAFE_BABE, 1000)
+        slot[0].crash_after_live = crash_at
     })
 
     let crashes: u64 = 0
@@ -225,17 +226,19 @@ fn simulate_saga_30d(
 
         // Persist emitted WAL frames into the durable WAL byte stream before any restart.
         std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-            if bx.slot[0].wal_buf.len() > 0 {
-                wal_bytes.push_bytes(bx.slot[0].wal_buf)
-                bx.slot[0].wal_buf.clear()
-                bx.slot[0].wal_pending_frames = 0
+            if bx.view().wal_buf.len() > 0 {
+                wal_bytes.push_bytes(bx.view().wal_buf)
+                let slot = bx.view_of_mut()
+                slot[0].wal_buf.clear()
+                slot[0].wal_pending_frames = 0
             }
         })
 
         match out {
             .Completed(val) => {
                 let (ev_len, final_ms) = std.sync.Shared.with_mutex<Box<ReplayState>, (u64, u64)>(st, |mut bx: Box<ReplayState>| -> (u64, u64) {
-                    (bx.slot[0].history.len(), bx.slot[0].now_ms)
+                    let slot = bx.view_of_mut()
+                    (slot[0].history.len(), slot[0].now_ms)
                 })
                 return SagaSimReport {
                     output: val,
@@ -254,14 +257,15 @@ fn simulate_saga_30d(
                 restarts += 1
                 let _ = st_fire_timer(st, timer_seq, fire_at_ms)?
                 std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-                    wal_bytes.push_bytes(bx.slot[0].wal_buf)
-                    bx.slot[0].wal_buf.clear()
-                    bx.slot[0].wal_pending_frames = 0
-                    bx.slot[0].rewind_for_replay()
+                    wal_bytes.push_bytes(bx.view().wal_buf)
+                    let slot = bx.view_of_mut()
+                    slot[0].wal_buf.clear()
+                    slot[0].wal_pending_frames = 0
+                    slot[0].rewind_for_replay()
                     if crash_every_step {
-                        bx.slot[0].crash_after_live = .Some(1)
+                        slot[0].crash_after_live = .Some(1)
                     } else if injected_once {
-                        bx.slot[0].crash_after_live = .None
+                        slot[0].crash_after_live = .None
                     }
                 })
             }
@@ -272,10 +276,11 @@ fn simulate_saga_30d(
                 signal_sent = true
                 restarts += 1
                 std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-                    bx.slot[0].deliver_signal(name, "yes")
-                    bx.slot[0].rewind_for_replay()
+                    let slot = bx.view_of_mut()
+                    slot[0].deliver_signal(name, "yes")
+                    slot[0].rewind_for_replay()
                     if crash_every_step {
-                        bx.slot[0].crash_after_live = .Some(1)
+                        slot[0].crash_after_live = .Some(1)
                     }
                 })
             }
@@ -290,11 +295,12 @@ fn simulate_saga_30d(
                     err => fail .WalIo { detail: "WAL decode failed during crash recovery: ${wal_error_summary(err)}" }
                 }
                 std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-                    bx.slot[0].load_history(move decoded.events)
-                    if bx.slot[0].history.len() == 0 {
-                        bx.slot[0].prepare_fresh(100, "saga_30d", 0xCAFE_BABE, 1000)
+                    let slot = bx.view_of_mut()
+                    slot[0].load_history(move decoded.events)
+                    if slot[0].history.len() == 0 {
+                        slot[0].prepare_fresh(100, "saga_30d", 0xCAFE_BABE, 1000)
                     }
-                    bx.slot[0].crash_after_live = if crash_every_step { .Some(1) } else { .None }
+                    slot[0].crash_after_live = if crash_every_step { .Some(1) } else { .None }
                 })
             }
             .Failed(e) => fail e
@@ -382,7 +388,7 @@ pub fn check_all_conformance(tmp_wal: str) -> (u64, u64) needs { std.sys.Fs, std
 pub fn test_seq3() -> Result<(), str> {
     let st = std.sync.Shared.new_mutex<Box<ReplayState>>(Box.new(ReplayState.new(1024, true)))
     defer std.sync.Shared.release_mutex(move st)
-    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { bx.slot[0].prepare_fresh(1, "seq3", 1, 0) })
+    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { let slot = bx.view_of_mut(); slot[0].prepare_fresh(1, "seq3", 1, 0) })
     let h1 = st.share()
     let r1 = provide { WorkflowLayer(move h1) } {
         try {
@@ -396,8 +402,9 @@ pub fn test_seq3() -> Result<(), str> {
     let (ev_count, exec1, wal_copy) = std.sync.Shared.with_mutex<Box<ReplayState>, (u64, u64, std.bytes.Bytes)>(st, |mut bx: Box<ReplayState>| -> (u64, u64, std.bytes.Bytes) {
         let b = std.bytes.Bytes.new()
         write_wal_header(mut b)
-        b.push_bytes(bx.slot[0].wal_buf)
-        (bx.slot[0].history.len(), bx.slot[0].executed_steps, move b)
+        let v = bx.view()
+        b.push_bytes(v.wal_buf)
+        (v.history.len(), v.executed_steps, move b)
     })
     if ev_count != 8 || exec1 != 3 { return .Err("expected 8 events and 3 execs, got $ev_count/$exec1") }
 
@@ -407,9 +414,10 @@ pub fn test_seq3() -> Result<(), str> {
     }
     if decoded.events.len() != 8 { return .Err("decoded ${decoded.events.len()} events, expected 8") }
     std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-        bx.slot[0].load_history(move decoded.events)
-        bx.slot[0].executed_steps = 0
-        bx.slot[0].replayed_steps = 0
+        let slot = bx.view_of_mut()
+        slot[0].load_history(move decoded.events)
+        slot[0].executed_steps = 0
+        slot[0].replayed_steps = 0
     })
     let h2 = st.share()
     let r2 = provide { WorkflowLayer(move h2) } {
@@ -421,7 +429,8 @@ pub fn test_seq3() -> Result<(), str> {
         } catch { err => return .Err("replay seq3 failed: ${wf_error_summary(err)}") }
     }
     let (exec2, rep2) = std.sync.Shared.with_mutex<Box<ReplayState>, (u64, u64)>(st, |mut bx: Box<ReplayState>| -> (u64, u64) {
-        (bx.slot[0].executed_steps, bx.slot[0].replayed_steps)
+        let slot = bx.view_of_mut()
+        (slot[0].executed_steps, slot[0].replayed_steps)
     })
     if r2 == r1 && exec2 == 0 && rep2 == 3 { .Ok(()) } else { .Err("replay mismatch: out='$r2' exec=$exec2 rep=$rep2") }
 }
@@ -429,7 +438,7 @@ pub fn test_seq3() -> Result<(), str> {
 pub fn test_seq10() -> Result<(), str> {
     let st = std.sync.Shared.new_mutex<Box<ReplayState>>(Box.new(ReplayState.new(2048, true)))
     defer std.sync.Shared.release_mutex(move st)
-    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { bx.slot[0].prepare_fresh(2, "seq10", 2, 0) })
+    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { let slot = bx.view_of_mut(); slot[0].prepare_fresh(2, "seq10", 2, 0) })
     let h1 = st.share()
     let r1 = provide { WorkflowLayer(move h1) } {
         try {
@@ -442,8 +451,9 @@ pub fn test_seq10() -> Result<(), str> {
     let (ev_count, exec1, wal_copy) = std.sync.Shared.with_mutex<Box<ReplayState>, (u64, u64, std.bytes.Bytes)>(st, |mut bx: Box<ReplayState>| -> (u64, u64, std.bytes.Bytes) {
         let b = std.bytes.Bytes.new()
         write_wal_header(mut b)
-        b.push_bytes(bx.slot[0].wal_buf)
-        (bx.slot[0].history.len(), bx.slot[0].executed_steps, move b)
+        let v = bx.view()
+        b.push_bytes(v.wal_buf)
+        (v.history.len(), v.executed_steps, move b)
     })
     let decoded = decode_wal(wal_copy, true) catch {
         err => return .Err("decode_wal failed: ${wal_error_summary(err)}")
@@ -462,8 +472,9 @@ pub fn test_retry_backoff() -> Result<(), str> {
     let st = std.sync.Shared.new_mutex<Box<ReplayState>>(Box.new(ReplayState.new(1024, false)))
     defer std.sync.Shared.release_mutex(move st)
     std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-        bx.slot[0].prepare_fresh(3, "retry", 7, 500)
-        bx.slot[0].auto_advance_timers = false
+        let slot = bx.view_of_mut()
+        slot[0].prepare_fresh(3, "retry", 7, 500)
+        slot[0].auto_advance_timers = false
     })
     let fires: u64 = 0
     let done: str = ""
@@ -488,10 +499,11 @@ pub fn test_retry_backoff() -> Result<(), str> {
                 let expected = if fires == 1 { 600 } else { 800 }
                 if fire_at_ms != expected { return .Err("timer $fires fire_at_ms=$fire_at_ms, expected $expected") }
                 let fired_ok = std.sync.Shared.with_mutex<Box<ReplayState>, Result<bool, str>>(st, |mut bx: Box<ReplayState>| -> Result<bool, str> {
-                    let ok = bx.slot[0].fire_timer(timer_seq, fire_at_ms) catch {
+                    let slot = bx.view_of_mut()
+                    let ok = slot[0].fire_timer(timer_seq, fire_at_ms) catch {
                         err => return .Err("fire_timer failed: ${wf_error_summary(err)}")
                     }
-                    bx.slot[0].rewind_for_replay()
+                    slot[0].rewind_for_replay()
                     .Ok(ok)
                 })
                 match fired_ok {
@@ -505,7 +517,7 @@ pub fn test_retry_backoff() -> Result<(), str> {
             .Failed(err) => return .Err("unexpected Failed: ${wf_error_summary(err)}")
         }
     }
-    let final_ms = std.sync.Shared.with_mutex<Box<ReplayState>, u64>(st, |mut bx: Box<ReplayState>| -> u64 { bx.slot[0].now_ms })
+    let final_ms = std.sync.Shared.with_mutex<Box<ReplayState>, u64>(st, |mut bx: Box<ReplayState>| -> u64 { bx.view().now_ms })
     if done == "ok-a3" && fires == 2 && final_ms == 800 && atomic_load(calls) == 3 {
         .Ok(())
     } else {
@@ -572,7 +584,7 @@ pub fn test_nondeterminism_controls() -> Result<(), str> {
     // Control A: changed step key
     let st = std.sync.Shared.new_mutex<Box<ReplayState>>(Box.new(ReplayState.new(512, false)))
     defer std.sync.Shared.release_mutex(move st)
-    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { bx.slot[0].prepare_fresh(10, "seq3", 1, 0) })
+    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { let slot = bx.view_of_mut(); slot[0].prepare_fresh(10, "seq3", 1, 0) })
     let h1 = st.share()
     let _ = provide { WorkflowLayer(move h1) } {
         try {
@@ -581,7 +593,7 @@ pub fn test_nondeterminism_controls() -> Result<(), str> {
             st_complete(st, v)?
         } catch { err => return .Err("setup seq3 failed: ${wf_error_summary(err)}") }
     }
-    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { bx.slot[0].rewind_for_replay() })
+    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { let slot = bx.view_of_mut(); slot[0].rewind_for_replay() })
     let h2 = st.share()
     let caught_key: Result<(), str> = provide { WorkflowLayer(move h2) } {
         try {
@@ -596,7 +608,7 @@ pub fn test_nondeterminism_controls() -> Result<(), str> {
     if caught_key is .Err(msg) { return .Err(msg) }
 
     // Control B: changed event kind (step -> sleep)
-    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { bx.slot[0].rewind_for_replay() })
+    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { let slot = bx.view_of_mut(); slot[0].rewind_for_replay() })
     let h3 = st.share()
     let caught_kind: Result<(), str> = provide { WorkflowLayer(move h3) } {
         try {
@@ -612,8 +624,9 @@ pub fn test_nondeterminism_controls() -> Result<(), str> {
 
     // Control C: changed sleep duration
     std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-        bx.slot[0].prepare_fresh(11, "slp", 1, 0)
-        bx.slot[0].auto_advance_timers = true
+        let slot = bx.view_of_mut()
+        slot[0].prepare_fresh(11, "slp", 1, 0)
+        slot[0].auto_advance_timers = true
     })
     let h4 = st.share()
     let _ = provide { WorkflowLayer(move h4) } {
@@ -622,7 +635,7 @@ pub fn test_nondeterminism_controls() -> Result<(), str> {
             let _ = wf_sleep_only(100)?
         } catch { err => return .Err("setup sleep failed: ${wf_error_summary(err)}") }
     }
-    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { bx.slot[0].rewind_for_replay() })
+    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| { let slot = bx.view_of_mut(); slot[0].rewind_for_replay() })
     let h5 = st.share()
     provide { WorkflowLayer(move h5) } {
         try {
@@ -834,7 +847,8 @@ pub fn test_signal_miss_replay() -> Result<(), str> {
     defer std.sync.Shared.release_mutex(move st)
 
     std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-        bx.slot[0].prepare_fresh(42, "sig_miss", 99, 0)
+        let slot = bx.view_of_mut()
+        slot[0].prepare_fresh(42, "sig_miss", 99, 0)
     })
 
     // Pass 1: no signal pending -> signal() records SignalMissed, wait_signal() suspends.
@@ -853,9 +867,10 @@ pub fn test_signal_miss_replay() -> Result<(), str> {
         return .Err("pass 1 expected WaitingSignal('approve')")
     }
     let has_missed = std.sync.Shared.with_mutex<Box<ReplayState>, bool>(st, |mut bx: Box<ReplayState>| -> bool {
-        bx.slot[0].history.len() == 4
-            && bx.slot[0].history.events[1].kind is .SignalMissed
-            && bx.slot[0].history.events[1].key == "approve"
+        let slot = bx.view_of_mut()
+        slot[0].history.len() == 4
+            && slot[0].history.events[1].kind is .SignalMissed
+            && slot[0].history.events[1].key == "approve"
     })
     if !has_missed || atomic_load(calls) != 1 {
         return .Err("pass 1 did not record SignalMissed at seq 2 (calls=${atomic_load(calls)})")
@@ -863,8 +878,9 @@ pub fn test_signal_miss_replay() -> Result<(), str> {
 
     // Deliver the signal now and replay: signal() MUST replay .None (not consume "yes").
     std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-        bx.slot[0].deliver_signal("approve", "yes")
-        bx.slot[0].rewind_for_replay()
+        let slot = bx.view_of_mut()
+        slot[0].deliver_signal("approve", "yes")
+        slot[0].rewind_for_replay()
     })
     let h2 = st.share()
     let out2 = provide { WorkflowLayer(move h2) } {
@@ -885,7 +901,7 @@ pub fn test_signal_miss_replay() -> Result<(), str> {
     let wal_bytes = std.sync.Shared.with_mutex<Box<ReplayState>, std.bytes.Bytes>(st, |mut bx: Box<ReplayState>| -> std.bytes.Bytes {
         let b = std.bytes.Bytes.new()
         write_wal_header(mut b)
-        b.push_bytes(bx.slot[0].wal_buf)
+        b.push_bytes(bx.view().wal_buf)
         b
     })
     let decoded = decode_wal(wal_bytes, true) catch {
@@ -902,7 +918,8 @@ pub fn test_signal_miss_replay() -> Result<(), str> {
     let cold = std.sync.Shared.new_mutex<Box<ReplayState>>(Box.new(ReplayState.new(256, false)))
     defer std.sync.Shared.release_mutex(move cold)
     std.sync.Shared.with_mutex<Box<ReplayState>, ()>(cold, |mut bx: Box<ReplayState>| {
-        bx.slot[0].load_history(move decoded.events)
+        let slot = bx.view_of_mut()
+        slot[0].load_history(move decoded.events)
     })
     let h3 = cold.share()
     let out3 = provide { WorkflowLayer(move h3) } {
@@ -916,14 +933,15 @@ pub fn test_signal_miss_replay() -> Result<(), str> {
         } catch { err => return .Err("cold replay failed: ${wf_error_summary(err)}") }
     }
     let (exec3, rep3) = std.sync.Shared.with_mutex<Box<ReplayState>, (u64, u64)>(cold, |mut bx: Box<ReplayState>| -> (u64, u64) {
-        (bx.slot[0].executed_steps, bx.slot[0].replayed_steps)
+        let slot = bx.view_of_mut()
+        (slot[0].executed_steps, slot[0].replayed_steps)
     })
     if out3 != "missed:yes" || exec3 != 0 || rep3 != 1 || atomic_load(calls) != 1 {
         return .Err("cold replay mismatch: out='$out3' exec=$exec3 rep=$rep3")
     }
 
     // Negative control: renamed signal() against recorded SignalMissed fails with NonDeterminismError.
-    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(cold, |mut bx: Box<ReplayState>| { bx.slot[0].rewind_for_replay() })
+    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(cold, |mut bx: Box<ReplayState>| { let slot = bx.view_of_mut(); slot[0].rewind_for_replay() })
     let h4 = cold.share()
     let bad_name: Result<(), str> = provide { WorkflowLayer(move h4) } {
         try {
@@ -938,7 +956,7 @@ pub fn test_signal_miss_replay() -> Result<(), str> {
     if bad_name is .Err(msg) { return .Err(msg) }
 
     // Negative control: wait_signal() against recorded SignalMissed fails with NonDeterminismError.
-    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(cold, |mut bx: Box<ReplayState>| { bx.slot[0].rewind_for_replay() })
+    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(cold, |mut bx: Box<ReplayState>| { let slot = bx.view_of_mut(); slot[0].rewind_for_replay() })
     let h5 = cold.share()
     provide { WorkflowLayer(move h5) } {
         try {
@@ -969,9 +987,10 @@ pub fn test_uncommitted_batch_drop() -> Result<(), str> {
             let v1 = wf_seq3(1)?
             st_complete(st, v1)?
             std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-                durable_wal.push_bytes(bx.slot[0].wal_buf)
-                bx.slot[0].wal_buf.clear()
-                bx.slot[0].wal_pending_frames = 0
+                durable_wal.push_bytes(bx.view().wal_buf)
+                let slot = bx.view_of_mut()
+                slot[0].wal_buf.clear()
+                slot[0].wal_pending_frames = 0
             })
 
             // Workflows 2 and 3: execute into wal_buf WITHOUT committing.
@@ -985,14 +1004,15 @@ pub fn test_uncommitted_batch_drop() -> Result<(), str> {
         } catch { err => return .Err("batch run failed: ${wf_error_summary(err)}") }
     }
 
-    let pending = std.sync.Shared.with_mutex<Box<ReplayState>, u64>(st, |mut bx: Box<ReplayState>| -> u64 { bx.slot[0].wal_pending_frames })
+    let pending = std.sync.Shared.with_mutex<Box<ReplayState>, u64>(st, |mut bx: Box<ReplayState>| -> u64 { bx.view().wal_pending_frames })
     if pending != 16 { return .Err("expected 16 uncommitted frames in wal_buf, got $pending") }
 
     // Simulate sudden crash: drop uncommitted wal_buf and recover solely from durable_wal.
     std.sync.Shared.with_mutex<Box<ReplayState>, ()>(st, |mut bx: Box<ReplayState>| {
-        bx.slot[0].wal_buf.clear()
-        bx.slot[0].wal_pending_frames = 0
-        bx.slot[0].history.clear()
+        let slot = bx.view_of_mut()
+        slot[0].wal_buf.clear()
+        slot[0].wal_pending_frames = 0
+        slot[0].history.clear()
     })
 
     let decoded = decode_wal(durable_wal, false) catch {
@@ -1011,7 +1031,7 @@ pub fn test_uncommitted_batch_drop() -> Result<(), str> {
     // Replay workflow 1 with 0 re-executions; re-run dropped workflows 2 and 3 from scratch.
     let rec = std.sync.Shared.new_mutex<Box<ReplayState>>(Box.new(ReplayState.new(1024, false)))
     defer std.sync.Shared.release_mutex(move rec)
-    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(rec, |mut bx: Box<ReplayState>| { bx.slot[0].load_history(move wf1_hist.events) })
+    std.sync.Shared.with_mutex<Box<ReplayState>, ()>(rec, |mut bx: Box<ReplayState>| { let slot = bx.view_of_mut(); slot[0].load_history(move wf1_hist.events) })
     let hr = rec.share()
     let (r1, r2, r3) = provide { WorkflowLayer(move hr) } {
         try {
@@ -1030,7 +1050,8 @@ pub fn test_uncommitted_batch_drop() -> Result<(), str> {
         } catch { err => return .Err("post-crash replay/rerun failed: ${wf_error_summary(err)}") }
     }
     let (exec_cnt, rep_cnt) = std.sync.Shared.with_mutex<Box<ReplayState>, (u64, u64)>(rec, |mut bx: Box<ReplayState>| -> (u64, u64) {
-        (bx.slot[0].executed_steps, bx.slot[0].replayed_steps)
+        let slot = bx.view_of_mut()
+        (slot[0].executed_steps, slot[0].replayed_steps)
     })
     if r1 == out1 && r2 == out2 && r3 == out3 && rep_cnt == 3 && exec_cnt == 6 {
         .Ok(())
