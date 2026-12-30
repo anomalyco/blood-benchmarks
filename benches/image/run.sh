@@ -47,31 +47,47 @@ if [ ! -f "$CORP/photo_4k.png" ] || [ ! -f "$CORP/photo_4k.rgba" ]; then
 fi
 
 # Verify exact parity (lossless) and maxd + PSNR (lossy)
-python3 - <<'PY' "$OUT_DIR/img-blood" "$OUT_DIR/img-c" "$CORP" "$DUMP"
-import math, subprocess, sys
-bb, cc, corp, dump = sys.argv[1:]
-for fn, lossy in [
-    ("photo_4k.png", False),
-    ("ui_4k.png", False),
-    ("ui_4k_vp8l.webp", False),
-    ("photo_4k_420_q85.jpg", True),
-    ("photo_4k_444_q85.jpg", True),
-    ("photo_4k_vp8_q80.webp", True),
-]:
-    mode = "dec_lossy" if lossy else "dec"
-    bp, cp = f"{dump}/{fn}.b.rgba", f"{dump}/{fn}.c.rgba"
-    bo = subprocess.check_output([bb, mode, "1", bp, f"{corp}/{fn}"], text=True).strip()
-    co = subprocess.check_output([cc, mode, "1", cp, f"{corp}/{fn}"], text=True).strip()
-    do = subprocess.check_output([cc, "diff", bp, cp], text=True).strip()
-    kv = dict(tok.split("=") for tok in do.split())
-    maxd, psnr = int(kv["maxd"]), float(kv["psnr"])
-    if not lossy:
-        assert bo == co and maxd == 0, f"{fn}: lossless mismatch! {bo} vs {co} ({do})"
-        print(f"ok lossless {fn}: {do} ({bo})")
-    else:
-        print(f"ok lossy    {fn}: {do} ({bo})")
-        assert maxd <= 4 or psnr >= 48.0, f"{fn}: excessive diff {do}"
-PY
+for pair in \
+  "photo_4k.png:0" \
+  "ui_4k.png:0" \
+  "ui_4k_vp8l.webp:0" \
+  "photo_4k_420_q85.jpg:1" \
+  "photo_4k_444_q85.jpg:1" \
+  "photo_4k_vp8_q80.webp:1"; do
+  IFS=: read -r fn lossy <<< "$pair"
+  mode="dec"
+  [ "$lossy" = "1" ] && mode="dec_lossy"
+  bp="$DUMP/$fn.b.rgba"
+  cp_out="$DUMP/$fn.c.rgba"
+  bo="$("$OUT_DIR/img-blood" "$mode" 1 "$bp" "$CORP/$fn")"
+  co="$("$OUT_DIR/img-c" "$mode" 1 "$cp_out" "$CORP/$fn")"
+  do_out="$("$OUT_DIR/img-c" diff "$bp" "$cp_out")"
+  maxd=""
+  psnr=""
+  for tok in $do_out; do
+    case "$tok" in
+      maxd=*) maxd="${tok#maxd=}" ;;
+      psnr=*) psnr="${tok#psnr=}" ;;
+    esac
+  done
+  if [ -z "$maxd" ] || [ -z "$psnr" ]; then
+    echo "error: $fn: could not parse diff output ($do_out)" >&2
+    exit 1
+  fi
+  if [ "$lossy" = "0" ]; then
+    if [ "$bo" != "$co" ] || [ "$maxd" -ne 0 ]; then
+      echo "error: $fn: lossless mismatch! $bo vs $co ($do_out)" >&2
+      exit 1
+    fi
+    echo "ok lossless $fn: $do_out ($bo)"
+  else
+    echo "ok lossy    $fn: $do_out ($bo)"
+    if [ "$maxd" -gt 4 ] && ! awk -v p="$psnr" 'BEGIN{exit !(p+0 >= 48.0)}'; then
+      echo "error: $fn: excessive diff $do_out" >&2
+      exit 1
+    fi
+  fi
+done
 
 # Verify encoded outputs decode cleanly via img-c and record byte sizes + maxd/PSNR vs raw .rgba reference
 : > "$WORK_DIR/enc_parity.txt"

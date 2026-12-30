@@ -343,20 +343,14 @@ build_blood() {
     fi
     cp -R "$SUITE_DIR/blood" "$ws/bench/wf-bench"
 
-    python3 - "$ws" <<'PY'
-import pathlib, sys
-ws = pathlib.Path(sys.argv[1])
-members = []
-for p in sorted(ws.rglob("package.blood")):
-    rel = p.parent.relative_to(ws).as_posix()
-    if rel == ".blood" or rel.startswith(".blood/"):
-        continue
-    if rel != "std":
-        members.append(rel)
-ordered = ["std", *members]
-joined = ", ".join(f'"{m}"' for m in ordered)
-(ws / "workspace.blood").write_text(f"Workspace {{\n    members: [{joined}]\n}}\n", encoding="utf-8")
-PY
+    {
+        printf 'Workspace {\n    members: ["std"'
+        while IFS= read -r m; do
+            [ "$m" = "std" ] && continue
+            printf ', "%s"' "$m"
+        done < <(cd "$ws" && find . -path './.blood' -prune -o -name package.blood -print | sed 's|^\./||; s|/package\.blood$||; s|^package\.blood$|.|' | LC_ALL=C sort)
+        printf ']\n}\n'
+    } > "$ws/workspace.blood"
 
     printf '==> staging & building Blood wf-bench (deps @ %s)\n' "$EFFECTIVE_BLOOD_COMMIT" >&2
     (

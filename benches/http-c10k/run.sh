@@ -358,20 +358,17 @@ build_blood() {
     cp -R "$repo/pkg" "$ws/pkg"
     cp -R "$repo/bench/concurrency-arena" "$ws/bench/concurrency-arena"
     rm -rf "$ws/bench/concurrency-arena/out" "$ws/bench/concurrency-arena/concurrency-arena"
-    python3 - "$ws" <<'PY'
-import pathlib, sys
-ws = pathlib.Path(sys.argv[1])
-members = sorted(str(p.parent.relative_to(ws)) for p in ws.rglob("package.blood"))
-if "std" in members:
-    members.remove("std")
-    members.insert(0, "std")
-lines = ["Workspace {", "    members: ["]
-for m in members:
-    lines.append(f'        "{m}"')
-lines.append("    ]")
-lines.append("}")
-(ws / "workspace.blood").write_text("\n".join(lines) + "\n", encoding="utf-8")
-PY
+    {
+        printf 'Workspace {\n    members: [\n'
+        if [ -f "$ws/std/package.blood" ]; then
+            printf '        "std"\n'
+        fi
+        while IFS= read -r m; do
+            [ "$m" = "std" ] && continue
+            printf '        "%s"\n' "$m"
+        done < <(cd "$ws" && find . -name package.blood | sed 's|^\./||; s|/package\.blood$||; s|^package\.blood$|.|' | LC_ALL=C sort)
+        printf '    ]\n}\n'
+    } > "$ws/workspace.blood"
     printf '==> building Blood concurrency-arena (%s)\n' "$BLOOD_COMMIT" >&2
     (
         cd "$ws"
