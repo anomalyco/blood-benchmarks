@@ -48,12 +48,12 @@ binary = "bin/bninja-thin"
 flags = "--release --lto=thin"
 
 [data]
-generator = "python3 gen_workload.py <50k|2k|200> <out_dir>"
+generator = "blood run ../../tools/gen_ninja_workload.blood -- <50k|2k|200> <out_dir>"
 
 [[workload]]
 name = "50k-targets-all"
 label = "50k-edge parse + -t targets all (9.29 MB)"
-setup = "python3 gen_workload.py 50k workloads/w50k"
+setup = "blood run ../../tools/gen_ninja_workload.blood -- 50k workloads/w50k"
 cwd = "workloads/w50k"
 args = ["-t", "targets", "all"]
 edges = 50000
@@ -68,7 +68,7 @@ verify_mode = "sorted"
 [[workload]]
 name = "2k-noop"
 label = "2k-edge warm no-op build (.ninja_log v7)"
-setup = "python3 gen_workload.py 2k workloads/w2k && (cd workloads/w2k && ninja -j8)"
+setup = "blood run ../../tools/gen_ninja_workload.blood -- 2k workloads/w2k && (cd workloads/w2k && ninja -j8)"
 cwd = "workloads/w2k"
 args = []
 edges = 2000
