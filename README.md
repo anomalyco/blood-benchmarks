@@ -2,7 +2,7 @@
 
 Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Rattle across classic language leaderboards, libraries, and CLI tools — including honest losses and noise disclosures.
 
-- **Compiler pin:** [`.blood-version`](.blood-version) (`0.0.26`); **displayed receipts:** `results/v0.0.17/` (pre-launch captures; `v0.0.26` reruns in progress). `v0.0.19` is the first public `anomalyco/blood` release tarball.
+- **Compiler pin:** [`workspace.blood`](workspace.blood) (`toolchain: "0.0.26"`); **displayed receipts:** `results/v0.0.17/` (pre-launch captures; `v0.0.26` reruns in progress). `v0.0.19` is the first public `anomalyco/blood` release tarball.
 - **Compiler optimization:** As of Blood `v0.0.15` (`#7875`), plain `blood --release` defaults to LLVM `-O3` (matching `rustc --release` / `clang -O3`; `v0.0.13`–`v0.0.14` defaulted to `-O1` via `#4735`), while `blood --release --lto=thin` adds ThinLTO at `-O3`.
 - **Fairness contract:** [METHODOLOGY.md](METHODOLOGY.md).
 - **Interactive showcase:** [`site/index.html`](site/index.html) (dark mode, zero external dependencies).
@@ -162,7 +162,9 @@ Parsed directly from [`compile-scale.json`](results/v0.0.17/compile-scale.json) 
 
 ```text
 blood-benchmarks/
-├── .blood-version           # pinned Blood compiler release
+├── workspace.blood          # pinned Blood toolchain version and tools/ workspace
+├── package.lock             # locked Blood package dependencies for tools/
+├── tools/                   # pure-Blood CI checks (Python ratchet, JSON, unsafe/FFI, TOML)
 ├── benches/<name>/          # self-contained benchmark with package.blood + bench.toml
 ├── harness/
 │   ├── run.sh               # thin wrapper around bbench (--hw --max-load 0.5 --lock --json)
@@ -177,11 +179,13 @@ blood-benchmarks/
 
 ## Quickstart: Verify & Reproduce
 
-> **Toolchain note:** [`.blood-version`](.blood-version) is pinned to `0.0.26` — the [`anomalyco/blood` `v0.0.26`](https://github.com/anomalyco/blood/releases/tag/v0.0.26) public release tarball. Step 1 works immediately on any machine with Python 3.11+ and `jq`; Steps 2–3 require the Blood toolchain (and `BLOOD_SRC` for repository-backed suites).
+> **Toolchain note:** [`workspace.blood`](workspace.blood) pins `toolchain: "0.0.26"` (the [`anomalyco/blood` `v0.0.26`](https://github.com/anomalyco/blood/releases/tag/v0.0.26) public release tarball). The pure-Blood checks and Steps 2-3 require `blood` and `clang` (plus `jq` for `benches/lossless/verify.sh` and `BLOOD_SRC` for repository-backed suites); the remaining `harness/*.py` scripts require Python 3.11+ while they are migrated to Blood.
 
-### 1. Verify committed receipts, charts, and site (Python 3.11+ and jq)
+### 1. Verify committed receipts, charts, and site
 
 ```sh
+blood run tools.python_files.main
+blood run tools.check_repo.main -- all
 python3 -B harness/gen_charts.py --check
 python3 -B harness/gen_site.py --check
 python3 -B harness/validate_receipts.py
@@ -192,7 +196,7 @@ bash benches/lossless/verify.sh
 
 ```sh
 cd benches/clbg-kernels/fannkuch-redux
-blood --db /tmp/fk.db load . && blood --db /tmp/fk.db build --release fannkuch_redux.main -o /tmp/fk-blood
+blood build --release fannkuch_redux.main -o /tmp/fk-blood
 ${CC:-clang} -O3 -march=x86-64-v3 c/main.c -o /tmp/fk-c
 diff -u <(/tmp/fk-blood 10) <(/tmp/fk-c 10) && echo 'exact parity OK'
 ```

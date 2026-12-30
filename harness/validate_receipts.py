@@ -166,13 +166,13 @@ def main() -> int:
     ap.add_argument(
         "--version",
         default=None,
-        help="Blood receipts version override (default: .blood-version if results exist, else latest results/vX.Y.Z)",
+        help="Blood receipts version override (default: workspace.blood toolchain if results exist, else latest results/vX.Y.Z)",
     )
     args = ap.parse_args()
 
     root = args.root.resolve()
-    ver_file = root / ".blood-version"
-    pinned_version = ver_file.read_text(encoding="utf-8").strip() if ver_file.exists() else (args.version or "").strip()
+    ver_file = root / "workspace.blood"
+    pinned_version = gen_site.read_toolchain_version(root) if ver_file.exists() else (args.version or "").strip()
     default_version = gen_site.default_receipts_version(root) if ver_file.exists() else pinned_version
     version = (args.version or default_version).strip()
     res_root = root / "results"
