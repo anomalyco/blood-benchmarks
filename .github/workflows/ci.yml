@@ -22,7 +22,6 @@ on:
           - order-book
           - parquet
           - pdf-toolkit
-          - ray-tracer
           - related-post-gen
           - smhasher3-hash
           - svg-render
@@ -252,24 +251,7 @@ jobs:
             exit 1
           fi
 
-          idx=0
           for manifest in "${manifests[@]}"; do
             pkg_dir="$(dirname "$manifest")"
-            # If a package contains alternate standalone entry files declaring the
-            # same namespace (e.g. ray-tracer main.blood + main_bvh.blood), stage
-            # each independently so both are checked and linted cleanly.
-            if [ -f "${pkg_dir}/main.blood" ] && [ -f "${pkg_dir}/main_bvh.blood" ]; then
-              for entry in main.blood main_bvh.blood; do
-                stage="${RUNNER_TEMP}/stage-${SUITE}-${idx}-${entry%.blood}"
-                rm -rf "$stage"
-                mkdir -p "$stage"
-                cp "${pkg_dir}/package.blood" "$stage/"
-                cp "${pkg_dir}/${entry}" "${stage}/main.blood"
-                run_pkg "$stage"
-                rm -rf "$stage"
-              done
-            else
-              run_pkg "$pkg_dir"
-            fi
-            idx=$((idx + 1))
+            run_pkg "$pkg_dir"
           done

@@ -1,6 +1,6 @@
 # Blood Benchmarks — Agent & Contributor Contract
 
-This repository proves **zero-`unsafe` Blood** against the fastest real-world Rust, C, C++, Go, and Rattle rivals. Every claim here must survive a hostile, skeptical external reviewer. **Be relentlessly fair — and whenever Blood loses fairly, improve Blood until it wins fairly.**
+This repository proves **zero-`unsafe` Blood** against the fastest real-world Rust, C, C++, Go, and Zig rivals. Every claim here must survive a hostile, skeptical external reviewer. **Be relentlessly fair — and whenever Blood loses fairly, improve Blood until it wins fairly.**
 
 ## Core rules (refuse to publish if broken)
 

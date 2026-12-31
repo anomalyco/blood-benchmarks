@@ -6,7 +6,7 @@ Every benchmark in `blood-benchmarks` is designed to be reproducible, verifiable
 
 1. **Strict 1:1:** line-for-line equivalent algorithm. Bounds and overflow checks are explicitly labeled (`Blood`, `Rust -O`, `Rust -O -C overflow-checks=yes`, `C -O3`, etc.).
 2. **Idiomatic safe (0 `unsafe`):** idiomatic, memory-safe implementations (e.g. `std.simd`, arena/slab pools, `PoolTasks`).
-3. **Unchecked:** implementations using `unsafe`, `get_unchecked`, C/C++ raw pointers, or `--unproved` modes.
+3. **Unchecked:** implementations using `unsafe`, `get_unchecked`, C/C++ raw pointers, or unchecked assembly modes.
 
 ## Confounders matched on every row
 
