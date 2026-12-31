@@ -1,0 +1,166 @@
+/// Deterministic YAML benchmark corpus generator for `benches/yaml`.
+///
+/// Writes `k8s.yaml` (1,800 Deployment docs), `gha.yaml` (600 workflow jobs), and `flow.yaml`
+/// (12,000 flow-style items) into `OUT_DIR`. Uses only `std`, so
+/// `blood run tools/gen_yaml_corpus.blood -- OUT_DIR` works standalone.
+namespace tools.gen_yaml_corpus
+
+priv fn pad4(n: u64) -> str {
+    let s = "$n"
+    if s.len() >= 4 { return s }
+    let out = ""
+    for _ in 0..(4 - s.len()) { out.push("0") }
+    out.push(s)
+    out
+}
+
+/// Builds the 1,800-document Kubernetes Deployment YAML fixture.
+pub fn build_k8s(count: u64) -> str {
+    let out = ""
+    for i in 0..count {
+        let id = pad4(i)
+        let ns = i % 8
+        let minor = i % 10
+        let patch = i % 50
+        let replicas = (i % 5) + 1
+        let conc = 16 + (i % 48)
+        out.push("---\n")
+        out.push("apiVersion: apps/v1\n")
+        out.push("kind: Deployment\n")
+        out.push("metadata:\n")
+        out.push("  name: service-worker-$id\n")
+        out.push("  namespace: production-cluster-$ns\n")
+        out.push("  labels:\n")
+        out.push("    app.kubernetes.io/name: worker\n")
+        out.push("    app.kubernetes.io/instance: worker-$id\n")
+        out.push("    tier: backend\n")
+        out.push("    release: v2.$minor.$patch\n")
+        out.push("  annotations:\n")
+        out.push("    prometheus.io/scrape: \"true\"\n")
+        out.push("    prometheus.io/port: \"9090\"\n")
+        out.push("spec:\n")
+        out.push("  replicas: $replicas\n")
+        out.push("  revisionHistoryLimit: 5\n")
+        out.push("  selector:\n")
+        out.push("    matchLabels:\n")
+        out.push("      app: worker-$id\n")
+        out.push("  template:\n")
+        out.push("    metadata:\n")
+        out.push("      labels:\n")
+        out.push("        app: worker-$id\n")
+        out.push("        version: stable\n")
+        out.push("    spec:\n")
+        out.push("      serviceAccountName: worker-sa\n")
+        out.push("      containers:\n")
+        out.push("        - name: main\n")
+        out.push("          image: ghcr.io/example/worker:2.$minor.$patch\n")
+        out.push("          imagePullPolicy: IfNotPresent\n")
+        out.push("          ports:\n")
+        out.push("            - name: http\n")
+        out.push("              containerPort: 8080\n")
+        out.push("              protocol: TCP\n")
+        out.push("            - name: metrics\n")
+        out.push("              containerPort: 9090\n")
+        out.push("              protocol: TCP\n")
+        out.push("          env:\n")
+        out.push("            - name: LOG_LEVEL\n")
+        out.push("              value: info\n")
+        out.push("            - name: WORKER_ID\n")
+        out.push("              value: \"w-$id\"\n")
+        out.push("            - name: MAX_CONCURRENCY\n")
+        out.push("              value: \"$conc\"\n")
+        out.push("            - name: FEATURE_FAST_PATH\n")
+        out.push("              value: \"enabled\"\n")
+        out.push("          resources:\n")
+        out.push("            requests:\n")
+        out.push("              cpu: 250m\n")
+        out.push("              memory: 256Mi\n")
+        out.push("            limits:\n")
+        out.push("              cpu: 1000m\n")
+        out.push("              memory: 1Gi\n")
+    }
+    out
+}
+
+/// Builds the GitHub Actions workflow YAML fixture.
+pub fn build_gha(count: u64) -> str {
+    let out = "name: CI Pipeline\non:\n  push:\n    branches: [main, release, dev]\n  pull_request:\n    branches: [main]\njobs:\n"
+    for i in 0..count {
+        let id = pad4(i)
+        out.push("  job_$id:\n")
+        out.push("    name: Build and test shard $i\n")
+        out.push("    runs-on: ubuntu-24.04\n")
+        out.push("    timeout-minutes: 30\n")
+        out.push("    env:\n")
+        out.push("      RUST_BACKTRACE: \"1\"\n")
+        out.push("      SHARD_INDEX: \"$i\"\n")
+        out.push("      CFLAGS: -O3 -march=x86-64-v3 -DNDEBUG\n")
+        out.push("    steps:\n")
+        out.push("      - name: Checkout repository\n")
+        out.push("        uses: actions/checkout@v4\n")
+        out.push("        with:\n")
+        out.push("          fetch-depth: 1\n")
+        out.push("          submodules: false\n")
+        out.push("      - name: Run shard $i\n")
+        out.push("        run: |\n")
+        out.push("          set -euo pipefail\n")
+        out.push("          echo \"Running shard $i of 600\"\n")
+        out.push("          ./scripts/test.sh --shard $i --total 600 --jobs 4\n")
+        out.push("          ./scripts/verify.sh --strict\n")
+    }
+    out
+}
+
+priv const QUARTERS: [str; 4] = ["00", "25", "50", "75"]
+
+/// Builds the flow-style YAML sequence fixture.
+pub fn build_flow(count: u64) -> str {
+    let out = "items:\n"
+    for i in 0..count {
+        let active = if i % 2 == 0 { "true" } else { "false" }
+        let whole = i / 4
+        let frac = QUARTERS[i % 4]
+        let group = i % 16
+        let owner = i % 7
+        let zone = (i % 4) + 1
+        out.push("  - {id: $i, name: item-$i, active: $active, score: $whole.$frac, tags: [alpha, beta, g$group], meta: {owner: team-$owner, region: us-east-$zone}}\n")
+    }
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("usage: gen_yaml_corpus OUT_DIR")
+            return 2u8
+        }
+        let out_dir = args[0].clone()
+        try {
+            std.sys.Fs.make_dir_all(out_dir)?
+            std.sys.write_text(std.path.join(out_dir, "k8s.yaml"), build_k8s(1800))?
+            std.sys.write_text(std.path.join(out_dir, "gha.yaml"), build_gha(600))?
+            std.sys.write_text(std.path.join(out_dir, "flow.yaml"), build_flow(12000))?
+            0u8
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("gen_yaml_corpus: cannot write $path ($kind)")
+                1u8
+            }
+        }
+    }
+}
+
+test "gen_yaml_corpus: deterministic formatting and zero-padding" {
+    assert pad4(0) == "0000" && pad4(42) == "0042" && pad4(1799) == "1799"
+    let k = build_k8s(2)
+    assert k.starts_with("---\napiVersion: apps/v1\n")
+    assert k.contains("name: service-worker-0001\n")
+    assert k.contains("value: \"17\"\n")
+    let g = build_gha(1)
+    assert g.contains("  job_0000:\n") && g.ends_with("          ./scripts/verify.sh --strict\n")
+    let f = build_flow(5)
+    assert f.contains("score: 0.00,") && f.contains("score: 0.25,") && f.contains("score: 0.50,")
+    assert f.contains("score: 0.75,") && f.contains("score: 1.00,")
+    assert f.lines().len() == 6
+}

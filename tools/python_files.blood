@@ -47,14 +47,8 @@ priv struct InlineAllowance {
 /// Legacy inline Python call counts per file (exact match; keep sorted by path).
 /// Note: `benches/lossless/run.sh` is hashed into `results/v0.0.16/lossless.json` (`harness_sha256`)
 /// and can only be edited when that receipt is refreshed.
-priv const ALLOWED_INLINE: [InlineAllowance; 7] = [
-    InlineAllowance { path: "benches/http-c10k/run.sh", count: 1 },
-    InlineAllowance { path: "benches/image/run.sh", count: 1 },
+priv const ALLOWED_INLINE: [InlineAllowance; 1] = [
     InlineAllowance { path: "benches/lossless/run.sh", count: 1 },
-    InlineAllowance { path: "benches/markdown/run.sh", count: 1 },
-    InlineAllowance { path: "benches/regex/run.sh", count: 4 },
-    InlineAllowance { path: "benches/workflows-10k/run.sh", count: 1 },
-    InlineAllowance { path: "benches/yaml/run.sh", count: 1 },
 ]
 
 /// Whether a first line such as `#!/usr/bin/env -S uv run` starts Python. Only the program it

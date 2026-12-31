@@ -72,9 +72,27 @@ fetch_verified() {
 echo "==> Fetching pinned corpora"
 fetch_verified "$EN_URL" "$DATA_DIR/en-sampled.txt" "$EN_SHA"
 fetch_verified "$SRC_URL" "$DATA_DIR/rust-src-tools.txt" "$SRC_SHA"
+repeat_str() {
+    rs_s="$1"; rs_n="$2"; rs_i=0
+    while [ "$rs_i" -lt "$rs_n" ]; do
+        printf '%s' "$rs_s"
+        rs_i=$((rs_i + 1))
+    done
+}
+
+sh_quote() {
+    case "$1" in
+        '') printf "''" ;;
+        *[!a-zA-Z0-9_@%+=:,./-]*)
+            printf "'%s'" "$(printf '%s\n' "$1" | sed "s/'/'\\\\''/g")"
+            ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 for n in 20 25 30 50 100; do
     if [ ! -f "$DATA_DIR/a${n}.txt" ]; then
-        python3 -c "import sys; open(sys.argv[1],'wb').write(b'a'*int(sys.argv[2]))" "$DATA_DIR/a${n}.txt" "$n"
+        repeat_str a "$n" > "$DATA_DIR/a${n}.txt"
     fi
 done
 
@@ -174,7 +192,7 @@ run_pair "aa_control__literal_sherlock" \
 
 bench_workload() {
     wname="$1"; pat="$2"; file="$3"; iters="$4"
-    qp="$(python3 -c 'import shlex,sys; print(shlex.quote(sys.argv[1]))' "$pat")"
+    qp="$(sh_quote "$pat")"
     run_pair "${wname}__rust_rel_vs_blood_rel" \
         "rust-rel"   "$BIN_DIR/rust-rel find_all $qp $file $iters" \
         "blood-rel"  "$BIN_DIR/blood-rel find_all $qp $file $iters"
@@ -210,7 +228,7 @@ run_pair "diag_ci_ascii__pcre2_jit_vs_blood_thin" \
     "blood-thin-bytes" "$BIN_DIR/blood-thin bytes_find_all '(?i)sherlock' $F_EN 1000"
 
 # Pathological backtracking check: a?^25 a^25 on a^25
-PAT25="$(python3 -c 'print("a?"*25 + "a"*25)')"
+PAT25="$(repeat_str 'a?' 25)$(repeat_str 'a' 25)"
 run_pair "pathological_a25__rust_rel_vs_blood_rel" \
     "rust-rel"  "$BIN_DIR/rust-rel find_all '$PAT25' $DATA_DIR/a25.txt 200000" \
     "blood-rel" "$BIN_DIR/blood-rel find_all '$PAT25' $DATA_DIR/a25.txt 200000"
@@ -224,7 +242,7 @@ if [ -x "$BIN_DIR/go-rel" ]; then
 fi
 
 for n in 20 25 30 50 100; do
-    PATN="$(python3 -c "print('a?'*$n + 'a'*$n)")"
+    PATN="$(repeat_str 'a?' "$n")$(repeat_str 'a' "$n")"
     run_pair "pathological_scale_n${n}__rust_rel_vs_blood_thin" \
         "rust-rel"   "$BIN_DIR/rust-rel find_all '$PATN' $DATA_DIR/a${n}.txt 100000" \
         "blood-thin" "$BIN_DIR/blood-thin find_all '$PATN' $DATA_DIR/a${n}.txt 100000" \
