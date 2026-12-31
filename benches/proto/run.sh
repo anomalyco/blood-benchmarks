@@ -7,7 +7,7 @@
 #   BLOOD_REPO=/path/to/blood ./run.sh
 #
 # Optional environment knobs:
-#   BLOOD=blood-0.0.13          Path to Blood 0.0.13 compiler binary
+#   BLOOD=blood                 Path to Blood compiler binary
 #   BBENCH=bbench               Path to bbench binary
 #   BLOOD_CPU=x86-64-v3         Target CPU for Blood builds
 #   BLOOD_JOBS=3                Parallel Blood compiler jobs
@@ -15,7 +15,7 @@
 #   RUNS=10                     Timed ABBA runs per workload
 #   WARMUP=3                    Untimed warmup runs per workload
 #   MAX_LOAD=0.5                Primary bbench --max-load threshold
-#   MAX_LOAD_FALLBACK=2.0       Fallback if host 1m load exceeds MAX_LOAD
+#   MAX_LOAD_FALLBACK=0.5       Fallback if host 1m load exceeds MAX_LOAD (0.5 fails closed)
 set -eu
 
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -25,13 +25,13 @@ if [ -z "$BLOOD_REPO" ] || [ ! -d "$BLOOD_REPO/pkg/proto" ]; then
     exit 2
 fi
 
-BLOOD=${BLOOD:-blood-0.0.13}
+BLOOD=${BLOOD:-blood}
 BBENCH=${BBENCH:-bbench}
 PIN_CPU=${PIN_CPU:-2}
 RUNS=${RUNS:-10}
 WARMUP=${WARMUP:-3}
 MAX_LOAD=${MAX_LOAD:-0.5}
-MAX_LOAD_FALLBACK=${MAX_LOAD_FALLBACK:-2.0}
+MAX_LOAD_FALLBACK=${MAX_LOAD_FALLBACK:-0.5}
 
 export LC_ALL=C
 export BLOOD_CPU=${BLOOD_CPU:-x86-64-v3}
@@ -155,7 +155,7 @@ run_wb() {
     if [ "$rc" -eq 0 ]; then
         return 0
     fi
-    if [ "$rc" -eq 2 ]; then
+    if [ "$rc" -eq 2 ] && [ "$MAX_LOAD_FALLBACK" != "$MAX_LOAD" ]; then
         echo "  retrying $wname with --max-load $MAX_LOAD_FALLBACK"
         rc=0
         taskset -c "$PIN_CPU" "$BBENCH" --hw --lock --order abba --runs "$RUNS" --warmup "$WARMUP" --max-load "$MAX_LOAD_FALLBACK" --json "$out" "$@" || rc=$?

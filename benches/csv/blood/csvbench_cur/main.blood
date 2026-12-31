@@ -200,7 +200,7 @@ priv fn write_line(s: str) needs { std.sys.Stdio } {
 }
 
 priv fn drive() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
-    let args = cli.env_args()
+    let args = std.os.args()
     if args.len() < 4u64 {
         std.sys.Stdio.eprintln("usage: csvbench FILE MODE WARMUP PASSES [MAX_FIELD] [MAX_FIELDS]")
         return 2u8
@@ -341,7 +341,7 @@ priv fn drive() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cl
 }
 
 fn main() -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemClock } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.Clock.Live } {
         drive()
     }
 }

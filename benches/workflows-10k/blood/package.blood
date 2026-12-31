@@ -7,7 +7,8 @@ Package {
     src: "src"
     entry: "bench.wf.main"
     deps: [
-        Dep { name: "http", caps: [.Net] }
-        Dep { name: "bsqlite", caps: [.Clock, .Fs], allow_ffi: true }
+        Dep { name: "http", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "bsqlite", caps: [.Clock, .Fs, .Random, .Stdio], allow_ffi: true }
+        Dep { name: "tls", caps: [.Fs] }
     ]
 }

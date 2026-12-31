@@ -18,7 +18,7 @@
 #   RUNS=10
 #   WARMUP=3
 #   MAX_LOAD=0.5
-#   MAX_LOAD_FALLBACK=2.0
+#   MAX_LOAD_FALLBACK=0.5
 #   RUN_DOM_DIRECT=0                  (set to 1 for direct blood-doc-thin vs simdjson-dom-reuse pairs)
 set -eu
 
@@ -39,7 +39,7 @@ PIN_CPU=${PIN_CPU:-2}
 RUNS=${RUNS:-10}
 WARMUP=${WARMUP:-3}
 MAX_LOAD=${MAX_LOAD:-0.5}
-MAX_LOAD_FALLBACK=${MAX_LOAD_FALLBACK:-2.0}
+MAX_LOAD_FALLBACK=${MAX_LOAD_FALLBACK:-0.5}
 RUN_DOM_DIRECT=${RUN_DOM_DIRECT:-0}
 GO_DEBUG_NO_AVX512="cpu.avx512f=off,cpu.avx512cd=off,cpu.avx512bw=off,cpu.avx512dq=off,cpu.avx512vl=off"
 
@@ -147,7 +147,7 @@ run_bb() {
         --json "$RES/${name}.json" --markdown "$RES/${name}.md" "$@"
     rc=$?
     set -e
-    if [ "$rc" -eq 2 ]; then
+    if [ "$rc" -eq 2 ] && [ "$MAX_LOAD_FALLBACK" != "$MAX_LOAD" ]; then
         taskset -c "$PIN_CPU" "$BBENCH" --hw --lock="$LOCK" --order abba \
             --runs "$RUNS" --warmup "$WARMUP" --max-load "$MAX_LOAD_FALLBACK" --verify \
             -e GOMAXPROCS=1 -e "GODEBUG=$GO_DEBUG_NO_AVX512" \

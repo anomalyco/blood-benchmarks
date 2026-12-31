@@ -9,6 +9,7 @@ export BLOOD_JOBS="${BLOOD_JOBS:-3}"
 export LC_ALL=C
 
 BLOOD_BIN="${BLOOD_BIN:-${BLOOD:-blood}}"
+BBENCH="${BBENCH:-bbench}"
 if [ -z "${BLOOD_VER:-}" ]; then
   BLOOD_VER="$({ "$BLOOD_BIN" --version 2>/dev/null || true; } | awk 'NR==1 && $2 ~ /^[0-9]/ {print $2}')"
   BLOOD_VER="${BLOOD_VER:-0.0.14}"
@@ -209,7 +210,7 @@ run_bb() {
   rm -f "$out" "$RAW_DIR/${wname}.log"
   for ml in $MAX_LOAD_LIST; do
     set +e
-    taskset -c 2 bbench --hw --lock --order abba --runs 10 --warmup 3 --verify \
+    taskset -c 2 "$BBENCH" --hw --lock --order abba --runs 10 --warmup 3 --verify \
       --max-load "$ml" --json "$out" "$@" > "$RAW_DIR/${wname}.log" 2>&1
     rc=$?
     set -e

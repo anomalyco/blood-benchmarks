@@ -6,21 +6,22 @@
 # pkg/bsqlite into blood-benchmarks, compiles the official SQLite 3.45.1
 # amalgamation with clang-23 -O3 -march=x86-64-v3 -flto=thin, verifies 0 %zmm
 # and exact parity, and runs both:
-#   1. Suite C: upstream 22-family / 66-cell bench/bsqlite/run.sh (nomutex & fullmutex)
+#   1. Suite C: upstream blood-dev bench-bsqlite (nomutex & fullmutex)
 #   2. Suite A: bbench --hw --lock --order abba --runs 10 --warmup 3 via bench_cell.c
 #               with strictly matched pragmas (cache_size=-65536, mmap_size=0,
 #               temp_store=0, SQLITE_OPEN_NOMUTEX).
 #
 # Environment knobs:
 #   BLOOD_SRC=/path/to/blood   (required unless already staged in GEN_DIR/blood-src)
-#   BLOOD=blood-0.0.13                 (path to Blood 0.0.13 compiler binary)
+#   BLOOD=blood                        (path to Blood compiler binary)
+#   BLOOD_DEV=blood-dev                (path to blood-dev binary)
 #   BBENCH=bbench                      (path to bbench binary)
 #   CC=clang-23                        (C11 compiler)
 #   BLOOD_CPU=x86-64-v3                (target CPU for Blood builds)
 #   BLOOD_JOBS=3                       (parallel Blood compiler jobs)
 #   PIN_CPU=2                          (CPU core for 1T taskset pinning)
 #   MAX_LOAD=0.5                       (primary bbench --max-load threshold)
-#   MAX_LOAD_FALLBACK=2.0              (fallback if host load exceeds MAX_LOAD)
+#   MAX_LOAD_FALLBACK=0.5              (fallback if host load exceeds MAX_LOAD; 0.5 fails closed)
 #   V2_ROUNDS_NOMUTEX=5                (rounds for upstream bench_v2 nomutex)
 #   V2_ROUNDS_FULLMUTEX=3              (rounds for upstream bench_v2 fullmutex)
 #   BBENCH_RUNS=10                     (timed ABBA runs per Suite A workload)
@@ -35,7 +36,8 @@ SQLITE_VER="3.45.1"
 SQLITE_URL="https://www.sqlite.org/2024/sqlite-amalgamation-3450100.zip"
 SQLITE_SHA256="5592243caf28b2cdef41e6ab58d25d653dfc53deded8450eb66072c929f030c4"
 
-BLOOD=${BLOOD:-blood-0.0.13}
+BLOOD=${BLOOD:-blood}
+BLOOD_DEV=${BLOOD_DEV:-blood-dev}
 BBENCH=${BBENCH:-bbench}
 CC=${CC:-clang-23}
 
@@ -46,13 +48,14 @@ export BLOOD_CC=$(command -v "$CC")
 
 PIN_CPU=${PIN_CPU:-2}
 MAX_LOAD=${MAX_LOAD:-0.5}
-MAX_LOAD_FALLBACK=${MAX_LOAD_FALLBACK:-2.0}
+MAX_LOAD_FALLBACK=${MAX_LOAD_FALLBACK:-0.5}
 V2_ROUNDS_NOMUTEX=${V2_ROUNDS_NOMUTEX:-5}
 V2_ROUNDS_FULLMUTEX=${V2_ROUNDS_FULLMUTEX:-3}
 BBENCH_RUNS=${BBENCH_RUNS:-10}
 BBENCH_WARMUP=${BBENCH_WARMUP:-3}
 
 OUT_DIR=${OUT_DIR:-"$DIR/out"}
+case "$OUT_DIR" in /*) ;; *) OUT_DIR="$PWD/$OUT_DIR" ;; esac
 GEN_DIR=${GEN_DIR:-"$DIR/data/generated"}
 DB_DIR=${DB_DIR:-"$OUT_DIR/.blood-db-bsqlite"}
 WS_DIR="$GEN_DIR/ws"
@@ -73,19 +76,21 @@ if [ -z "${BLOOD_SRC:-}" ]; then
 fi
 [ -d "$BLOOD_SRC/std" ] || { echo "error: missing $BLOOD_SRC/std" >&2; exit 2; }
 [ -d "$BLOOD_SRC/pkg/bsqlite" ] || { echo "error: missing $BLOOD_SRC/pkg/bsqlite" >&2; exit 2; }
+[ -d "$BLOOD_SRC/pkg/verify" ] || { echo "error: missing $BLOOD_SRC/pkg/verify" >&2; exit 2; }
 [ -f "$BLOOD_SRC/bench/bsqlite/bench_v2.c" ] || { echo "error: missing $BLOOD_SRC/bench/bsqlite/bench_v2.c" >&2; exit 2; }
 
-echo "==> [1/6] Staging minimal Blood workspace (std + pkg/bsqlite)"
+echo "==> [1/6] Staging minimal Blood workspace (std + pkg/bsqlite + pkg/verify)"
 rm -rf "$WS_DIR" "$DB_DIR"
 mkdir -p "$WS_DIR/pkg" "$DB_DIR"
 cp -R "$BLOOD_SRC/std" "$WS_DIR/std"
 cp -R "$BLOOD_SRC/pkg/bsqlite" "$WS_DIR/pkg/bsqlite"
-printf 'Workspace { members: ["std", "pkg/bsqlite"] }\n' > "$WS_DIR/workspace.blood"
+cp -R "$BLOOD_SRC/pkg/verify" "$WS_DIR/pkg/verify"
+printf 'Workspace { members: ["std", "pkg/bsqlite", "pkg/verify"] }\n' > "$WS_DIR/workspace.blood"
 
-echo "==> [2/6] Building libbsqlite.so (--release; equals --release --lto=thin in blood 0.0.13)"
+echo "==> [2/6] Building libbsqlite.so (--release)"
 (
     cd "$WS_DIR"
-    "$BLOOD" --db "$DB_DIR" build --release --cdylib bsqlite \
+    "$BLOOD" --db "$DB_DIR" build --release --emit cdylib bsqlite \
         --emit-header "$OUT_DIR/blood_sqlite.h" \
         -o "$OUT_DIR/libbsqlite.so"
 )
@@ -155,7 +160,7 @@ if command -v objdump >/dev/null 2>&1; then
 fi
 
 echo "==> [5/6] Running selftest, BLOOD_RT_SCRUB check, and upstream bench_v2 suite"
-sh "$BLOOD_SRC/bench/bsqlite/run.sh" --out-dir "$OUT_DIR" --blood "$BLOOD" --selftest
+(cd "$BLOOD_SRC" && "$BLOOD_DEV" bench-bsqlite --out-dir "$OUT_DIR" --blood "$BLOOD" --selftest)
 
 # Generate persistent fixtures + active-WAL template for Suite A
 BENCH_V2_SQ_MUTEX=nomutex "$OUT_DIR/bench_v2_driver" 1 "$FIX_DIR" > "$RES_C/fixture_gen.log"
@@ -181,12 +186,12 @@ rm -f "$WAL_TPL/wal_100k.db" "$WAL_TPL/wal_100k.db-wal" "$WAL_TPL/wal_100k.db-sh
 cp "$FIX_DIR/fix_100k_wal_base.db" "$WAL_TPL/wal_100k.db"
 "$OUT_DIR/mk_wal_tpl" "$WAL_TPL/wal_100k.db"
 
-sh "$BLOOD_SRC/bench/bsqlite/run.sh" --out-dir "$OUT_DIR" --blood "$BLOOD" \
+(cd "$BLOOD_SRC" && "$BLOOD_DEV" bench-bsqlite --out-dir "$OUT_DIR" --blood "$BLOOD" \
     --rounds "$V2_ROUNDS_NOMUTEX" --mutex nomutex --cpu "$PIN_CPU" \
-    --out "$RES_C/v2_sqv3_nomutex.json"
-sh "$BLOOD_SRC/bench/bsqlite/run.sh" --out-dir "$OUT_DIR" --blood "$BLOOD" \
+    --out "$RES_C/v2_sqv3_nomutex.json")
+(cd "$BLOOD_SRC" && "$BLOOD_DEV" bench-bsqlite --out-dir "$OUT_DIR" --blood "$BLOOD" \
     --rounds "$V2_ROUNDS_FULLMUTEX" --mutex fullmutex --cpu "$PIN_CPU" \
-    --out "$RES_C/v2_sqv3_fullmutex.json"
+    --out "$RES_C/v2_sqv3_fullmutex.json")
 
 echo "==> [6/6] Running Suite A (bbench --hw --lock --order abba --runs $BBENCH_RUNS --warmup $BBENCH_WARMUP)"
 run_bb() {
@@ -202,7 +207,7 @@ run_bb() {
         -n sqlite3 "taskset -c $PIN_CPU $OUT_DIR/bench_cell_sqlite $FIX_DIR $WORK_DIR $wl"
     rc=0
     "$@" > "$RES_A/${wl}.log" 2>&1 || rc=$?
-    if [ "$rc" -eq 2 ] && grep -qi 'load' "$RES_A/${wl}.log"; then
+    if [ "$rc" -eq 2 ] && [ "$MAX_LOAD_FALLBACK" != "$MAX_LOAD" ] && grep -qi 'load' "$RES_A/${wl}.log"; then
         set -- "$BBENCH" --hw --lock="$LOCK_DIR" --order abba \
             --runs "$BBENCH_RUNS" --warmup "$BBENCH_WARMUP" --max-load "$MAX_LOAD_FALLBACK" \
             --bin "$OUT_DIR/libbsqlite.so" --bin "$OUT_DIR/libsqlite3.so.0.8.6" \

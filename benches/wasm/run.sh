@@ -186,7 +186,7 @@ BLOOD_WASM="$OUT_DIR/blood_bench.wasm"
     "$BLOOD_BIN" --db "$DB_DIR" load --stage-only . >&2
     "$BLOOD_BIN" --db "$DB_DIR" check bench/wasm/blood/ >&2
     "$BLOOD_BIN" --db "$DB_DIR" build bench.wasm.root \
-        --cdylib --target wasm32-unknown-unknown -o "$BLOOD_WASM" >&2
+        --emit cdylib --target wasm32-unknown-unknown -o "$BLOOD_WASM" >&2
 )
 
 echo "==> [3/4] Staging Rust rival and building rust_bench.wasm" >&2

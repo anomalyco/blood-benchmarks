@@ -260,7 +260,7 @@ priv fn drive() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cl
 }
 
 fn main() -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemClock } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.Clock.Live } {
         drive()
     }
 }

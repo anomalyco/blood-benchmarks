@@ -15,7 +15,7 @@ priv fn render_file(mode: str, path: str) -> u8 needs { std.sys.Fs, std.sys.Stdi
         std.sys.Stdio.eprintln("md_bench: invalid utf-8 in $path")
         return 1
     }
-    let out: md.Out = md.Out.new(bs.len + (bs.len >> 1) + 64)
+    let out: Vec<u8> = Vec.with_capacity<u8>(bs.len() + (bs.len() >> 1) + 64)
     if mode == "commonmark" {
         let opts = md.Options { flavor: .CommonMark, unsafe_html: true, heading_ids: false }
         let r = md.Renderer.html(opts)
