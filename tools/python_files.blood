@@ -1,0 +1,415 @@
+/// No-new-Python ratchet for blood-benchmarks.
+///
+/// Rejects any tracked or untracked non-ignored Python file (`*.py`, `*.pyw`, `*.pyi`, `*.py.inc`,
+/// or a Python/pypy/uv shebang) outside `ALLOWED_FILES`, any inline Python invocation (`-c` or `<<`
+/// heredoc) in `.github/workflows/`, `.github/actions/`, `tools/`, `harness/`, or `benches/` shell
+/// and Blood files above `ALLOWED_INLINE`, and any stale allowlist entry so the count only shrinks.
+/// Uses only `std`, so `blood run tools/python_files.blood` works directly.
+namespace tools.python_files
+
+/// Legacy Python files still awaiting migration to Blood. Keep sorted; remove entries as files are
+/// deleted (stale entries fail the gate).
+priv const ALLOWED_FILES: [str; 27] = [
+    "benches/compile-scale/gen_matrix.py",
+    "benches/compile-scale/run_matrix.py",
+    "benches/compile-time/run.py",
+    "benches/float-url/data/gen.py",
+    "benches/grep/run_grep.py",
+    "benches/http-c10k/harness.py",
+    "benches/http/gen_corpus.py",
+    "benches/http/run_wrk.py",
+    "benches/markdown/data/verify.py",
+    "benches/ninja/gen_workload.py",
+    "benches/pdf-toolkit/data/gen_pdfs.py",
+    "benches/pdf-toolkit/data/verify.py",
+    "benches/related-post-gen/verify.py",
+    "benches/svg-render/data/gen.py",
+    "benches/svg-render/data/verify_parity.py",
+    "benches/toml/gen_corpus.py",
+    "benches/tree-sitter/data/build_corpus.py",
+    "benches/tree-sitter/data/extract_tables.py",
+    "benches/tree-sitter/data/gen_json.py",
+    "benches/tree-sitter/data/verify.py",
+    "benches/wasm-opt/data/gen.py",
+    "benches/wasm-opt/data/gen_c.py",
+    "benches/workflows-10k/harness.py",
+    "benches/zoekt/data/verify.py",
+    "harness/gen_charts.py",
+    "harness/gen_site.py",
+    "harness/validate_receipts.py",
+]
+
+priv struct InlineAllowance {
+    path: str
+    count: u64
+}
+
+/// Legacy inline Python call counts per file (exact match; keep sorted by path).
+/// Note: `benches/lossless/run.sh` is hashed into `results/v0.0.16/lossless.json` (`harness_sha256`)
+/// and can only be edited when that receipt is refreshed.
+priv const ALLOWED_INLINE: [InlineAllowance; 7] = [
+    InlineAllowance { path: "benches/http-c10k/run.sh", count: 1 },
+    InlineAllowance { path: "benches/image/run.sh", count: 1 },
+    InlineAllowance { path: "benches/lossless/run.sh", count: 1 },
+    InlineAllowance { path: "benches/markdown/run.sh", count: 1 },
+    InlineAllowance { path: "benches/regex/run.sh", count: 4 },
+    InlineAllowance { path: "benches/workflows-10k/run.sh", count: 1 },
+    InlineAllowance { path: "benches/yaml/run.sh", count: 1 },
+]
+
+/// Whether a first line such as `#!/usr/bin/env -S uv run` starts Python. Only the program it
+/// names counts, so an argument or a folder called python does not.
+priv fn starts_python(line: str) -> bool {
+    let command = line.strip_prefix("#!") catch { NotFound => return false }
+    for raw in command.split_whitespace() {
+        let word = raw.strip_prefix("-S") ?? raw.clone()
+        let program = std.path.file_name(word) ?? ""
+        if program == "" || program == "env" || program.starts_with("-") || word.contains("=") { continue }
+        return program.starts_with("python") || program.starts_with("pypy") || program == "uv"
+    }
+    false
+}
+
+/// Strips shell assignment/command-substitution/quote prefixes such as `x="$(` or `` x=` `` so
+/// `plan=$(python3 -c ...)` is recognized alongside bare `python3 -c ...`.
+priv fn strip_cmd_prefix(word: str) -> str {
+    let n = word.len()
+    let start: u64 = 0
+    let eq = word.find("=") catch { NotFound => n }
+    if eq < n && eq > 0 {
+        let valid_lhs = for i in 0..eq {
+            let b = word.byte(i)
+            let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+            if !ok { break false }
+        } else { true }
+        if valid_lhs {
+            let r = eq + 1
+            let is_sub = (r + 1 < n && word.byte(r) == '$' && word.byte(r + 1) == '(')
+                || (r + 2 < n && word.byte(r) == '"' && word.byte(r + 1) == '$' && word.byte(r + 2) == '(')
+                || (r < n && word.byte(r) == '`')
+                || (r + 1 < n && word.byte(r) == '"' && word.byte(r + 1) == '`')
+            if is_sub { start = r }
+        }
+    }
+    while start < n {
+        let b = word.byte(start)
+        if b == '$' && start + 1 < n && word.byte(start + 1) == '(' {
+            start += 2
+        } else if b == '"' || b == '\'' || b == '(' || b == '`' || b == '|' || b == ';' {
+            start += 1
+        } else {
+            break
+        }
+    }
+    word[start..n].clone()
+}
+
+priv fn is_python_program(word: str) -> bool {
+    let cleaned = strip_cmd_prefix(word)
+    let name = std.text.ascii_lower_str(std.path.file_name(cleaned) ?? "")
+    let name = name.strip_suffix(".exe") ?? name.clone()
+    if name == "python" || name == "python3" { return true }
+    let rest = name.strip_prefix("python3.") catch { NotFound => return false }
+    if rest.is_empty() { return false }
+    for i in 0..rest.len() {
+        if !std.text.is_ascii_digit(rest.byte(i)) { return false }
+    }
+    true
+}
+
+/// Whether a non-comment line runs inline Python via `-c` or a heredoc (`<<`), such as
+/// `python3 -c ...`, `x="$(python3 -c ...)"`, or `python3 -B - "$ROOT" <<'PY'`.
+priv fn has_inline_python(line: str) -> bool {
+    let trimmed = line.trim()
+    if trimmed.starts_with("#") || trimmed.starts_with("//") { return false }
+    let words: Vec<str> = []
+    for w in trimmed.split_whitespace() { words.push(w.clone()) }
+    let i: u64 = 0
+    while i < words.len() {
+        if is_python_program(words[i]) {
+            let j = i + 1
+            while j < words.len() {
+                let tok = words[j]
+                if tok == "-c" || tok.starts_with("<<") { return true }
+                if tok == "-" {
+                    let k = j + 1
+                    while k < words.len() {
+                        let next = words[k]
+                        if next.starts_with("<<") { return true }
+                        if next == ";" || next == "|" || next == "&&" || next == "||" { break }
+                        k += 1
+                    }
+                    break
+                }
+                if tok == "-X" || tok == "-W" {
+                    j += 2
+                    continue
+                }
+                if tok == "-m" || tok == "--" || !tok.starts_with("-") { break }
+                if !tok.starts_with("--") && tok.ends_with("c") { return true }
+                j += 1
+            }
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn is_python_file(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lower = std.text.ascii_lower_str(path)
+    if lower.ends_with(".py") || lower.ends_with(".pyw") || lower.ends_with(".pyi") || lower.ends_with(".py.inc") {
+        return true
+    }
+    let head = std.bytes.Bytes.new()
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let _ = std.sys.Fs.read_at(fd, 0, 1024, mut head)?
+    let lines = std.text.from_utf8_lossy(head.view_of()).lines()
+    lines.len() > 0 && starts_python(lines[0])
+}
+
+priv fn scans_inline(path: str) -> bool {
+    if path == "tools/python_files.blood" { return false }
+    if path.starts_with(".github/workflows/") || path.starts_with(".github/actions/") { return true }
+    if path.starts_with("tools/") { return true }
+    if path.starts_with("harness/") { return !path.ends_with(".py") }
+    if path.starts_with("benches/") { return path.ends_with(".sh") || path.ends_with(".blood") }
+    false
+}
+
+priv struct InlineHit {
+    path: str
+    line_no: u64
+}
+
+/// Every Python file and inline Python hit that is committed or untracked (not ignored).
+priv fn collect(root: str) -> Option<(Vec<str>, Vec<InlineHit>)> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("git")
+    cmd.args = ["-C", root.clone(), "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    let ran = std.sys.Process.run_status(cmd)?
+    if ran.status != (std.sys.Exit.Code { code: 0 }) { return .None }
+    let found: Vec<str> = []
+    let inline_hits: Vec<InlineHit> = []
+    for path in ran.stdout.split("\0") {
+        if path.is_empty() { continue }
+        let full = std.path.join(root, path)
+        if !std.sys.Fs.exists(full)? || std.sys.Fs.stat(full)?.kind != .File { continue }
+        if is_python_file(full)? { found.push(path.clone()) }
+        if scans_inline(path) {
+            let text = std.sys.Fs.read_text(full) catch {
+                std.Malformed { .. } => continue
+                std.sys.IoError { kind, path: err_path } => fail std.sys.IoError { kind, path: err_path }
+            }
+            let line_no: u64 = 1
+            for line in text.lines() {
+                if has_inline_python(line) {
+                    inline_hits.push(InlineHit { path: path.clone(), line_no })
+                }
+                line_no += 1
+            }
+        }
+    }
+    found.sort()
+    .Some((found, inline_hits))
+}
+
+priv fn contains_str(items: [str], target: str) -> bool {
+    for item in items {
+        if item == target { return true }
+    }
+    false
+}
+
+priv fn allowed_inline_count(allowed: [InlineAllowance], path: str) -> u64 {
+    for entry in allowed {
+        if entry.path == path { return entry.count }
+    }
+    0
+}
+
+/// Evaluates `root` against explicit file and inline allowlists. Fails on new Python, stale
+/// allowlist entries, or a non-git directory.
+priv fn check_with(
+    root: str,
+    allowed_files: [str],
+    allowed_inline: [InlineAllowance],
+) -> (str, bool) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let .Some((found, inline_hits)) = collect(root)? else {
+        return ("python: error: $root is not a git checkout\n", false)
+    }
+    let report = ""
+    let ok = true
+
+    for path in found {
+        if !contains_str(allowed_files, path) {
+            report.push("python: new Python file $path is forbidden; write it in Blood\n")
+            ok = false
+        }
+    }
+    for path in allowed_files {
+        if !contains_str(found, path) {
+            report.push("python: stale ALLOWED_FILES entry $path; remove it to tighten the ratchet\n")
+            ok = false
+        }
+    }
+
+    let counts: Map<str, u64> = Map.new()
+    for hit in inline_hits {
+        let prev = counts.lookup(hit.path) ?? 0
+        counts.insert(hit.path.clone(), prev + 1)
+    }
+    let hit_paths: Vec<str> = []
+    for k in counts.keys_view() { hit_paths.push(k.clone()) }
+    hit_paths.sort()
+
+    for path in hit_paths {
+        let got = counts.lookup(path) ?? 0
+        let want = allowed_inline_count(allowed_inline, path)
+        if got > want {
+            report.push("python: $path has $got inline Python line(s), allowed $want; write it in Blood or shell\n")
+            for hit in inline_hits {
+                if hit.path == path {
+                    report.push("  $path:${hit.line_no}\n")
+                }
+            }
+            ok = false
+        }
+    }
+    for entry in allowed_inline {
+        let got = counts.lookup(entry.path) ?? 0
+        if got < entry.count {
+            report.push("python: stale ALLOWED_INLINE entry ${entry.path} (found $got, allowed ${entry.count}); tighten the ratchet\n")
+            ok = false
+        }
+    }
+
+    let allowed_inline_total: u64 = 0
+    for entry in allowed_inline { allowed_inline_total += entry.count }
+    report.push("python: ${found.len()}/${allowed_files.len()} files, ${inline_hits.len()}/${allowed_inline_total} inline\n")
+    (report, ok)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args = std.os.args()
+        let root = if args.len() == 0 {
+            "."
+        } else if args.len() == 2 && args[0] == "--root" {
+            args[1].clone()
+        } else {
+            std.sys.Stdio.eprintln("usage: python_files [--root DIR]")
+            return 2u8
+        }
+        try {
+            let (report, good) = check_with(root, ALLOWED_FILES, ALLOWED_INLINE)?
+            std.sys.Stdio.write_out(report)?
+            if good { 0u8 } else { 1u8 }
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("python: cannot read $path ($kind)")
+                1u8
+            }
+        }
+    }
+}
+
+test "python_files: shebang counts only when it starts Python" {
+    for line in [
+        "#!/usr/bin/python",
+        "#!/usr/bin/env python3",
+        "#! /opt/bin/python3.13 -B",
+        "#!/usr/bin/env -S uv run --script",
+        "#!/usr/bin/env -S PYTHONPATH=/a/b python3 -B",
+        "#!/usr/bin/env -Spython3",
+    ] {
+        assert starts_python(line)
+    }
+    for line in ["", "# python", "#!/bin/sh python", "#!/opt/python/bin/bash", "#!/usr/bin/env bash", "#!/usr/bin/env"] {
+        assert !starts_python(line)
+    }
+}
+
+test "python_files: inline Python via -c or heredoc is caught including assignments" {
+    for line in [
+        "python3 -c 'print(1)'",
+        "python -B - <<'PY'",
+        "python3 -B - \"$$ROOT\" <<'PY'",
+        "python3 - <<'PY' \"$$A\" \"$$B\"",
+        "python3 <<EOF",
+        "python3 -B -X utf8 -c \"import sys\"",
+        "python3.13 -Bc 'pass'",
+        "  run: $$(python3 -c 'print(1)')",
+        "plan=$$(python3 -c 'import tomllib')",
+        "qp=\"$$(python3 -c 'import shlex')\"",
+        "let s = \"python3 -c 'pass'\"",
+    ] {
+        assert has_inline_python(line)
+    }
+    for line in [
+        "apt-get install -y python3 unzip",
+        "python3 -B harness/gen_site.py --check",
+        "python3 -m py_compile harness/gen_site.py",
+        "# python3 -c 'comment'",
+        "// python -B - <<'PY'",
+        "echo python3 - ; cat <<'EOF'",
+    ] {
+        assert !has_inline_python(line)
+    }
+}
+
+priv fn run_git(root: str, args: [str]) needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("git")
+    cmd.args = ["-C", root.clone()]
+    for arg in args { cmd.args.push(arg.clone()) }
+    assert std.sys.Process.run_status(cmd)?.status == (std.sys.Exit.Code { code: 0 })
+}
+
+test "python_files: ratchet rejects new and stale files and inline calls" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("bb-python-files")?
+        let root = tmp.path()
+        defer { tmp.close() ?? () }
+
+        // Non-git directory fails closed.
+        let (_, non_git_ok) = check_with(root, [], [])?
+        assert !non_git_ok
+
+        for dir in ["benches/demo", "harness", "tools", ".github/workflows", "cache"] {
+            std.sys.Fs.make_dir_all("$root/$dir")?
+        }
+        run_git(root, ["init", "-q"])?
+        std.sys.write_text("$root/.gitignore", "cache/\n")?
+        std.sys.write_text("$root/cache/ignored.py", "")?
+        std.sys.write_text("$root/benches/demo/README.md", "python3 -c 'doc only'\n")?
+        std.sys.write_text("$root/benches/demo/run.sh", "#!/bin/sh\necho ok\n")?
+        let (r0, ok0) = check_with(root, [], [])?
+        assert ok0 && r0 == "python: 0/0 files, 0/0 inline\n"
+
+        // Allowlisted legacy file + inline count passes.
+        std.sys.write_text("$root/harness/old.py", "#!/usr/bin/env python3\n")?
+        std.sys.write_text("$root/benches/demo/run.sh", "#!/bin/sh\nx=\"$$(python3 -c 'print(1)')\"\n")?
+        let allow_f = ["harness/old.py"]
+        let allow_i = [InlineAllowance { path: "benches/demo/run.sh", count: 1 }]
+        let (r1, ok1) = check_with(root, allow_f, allow_i)?
+        assert ok1 && r1 == "python: 1/1 files, 1/1 inline\n"
+
+        // New file (including force-added ignored file and shebang) and new inline call fail.
+        std.sys.write_text("$root/cache/kept.py", "")?
+        run_git(root, ["add", "-f", "cache/kept.py"])?
+        std.sys.write_text("$root/tools/helper", "#!/usr/bin/env python3\n")?
+        std.sys.write_text("$root/.github/workflows/ci.yml", "run: |\n  python3 - <<'PY'\n  pass\n  PY\n")?
+        let (r2, ok2) = check_with(root, allow_f, allow_i)?
+        assert !ok2 && r2.ends_with("python: 3/1 files, 2/1 inline\n")
+
+        // Removing the legacy file and inline call without tightening the allowlist fails as stale.
+        for p in ["cache/kept.py", "tools/helper", ".github/workflows/ci.yml", "harness/old.py"] {
+            std.sys.Fs.remove("$root/$p")?
+        }
+        std.sys.write_text("$root/benches/demo/run.sh", "#!/bin/sh\necho clean\n")?
+        let (r3, ok3) = check_with(root, allow_f, allow_i)?
+        assert !ok3 && r3.contains("stale ALLOWED_FILES") && r3.contains("stale ALLOWED_INLINE")
+
+        let (r4, ok4) = check_with(root, [], [])?
+        assert ok4 && r4 == "python: 0/0 files, 0/0 inline\n"
+    }
+}

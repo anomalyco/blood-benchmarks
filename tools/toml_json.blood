@@ -1,0 +1,49 @@
+/// Converts a TOML document (file argument or stdin) to compact JSON on stdout using `pkg/toml`.
+namespace tools.toml_json
+
+/// Parses TOML `bytes` and returns its untagged JSON representation.
+pub fn convert(bytes: [u8]) -> std.bytes.Bytes fails { toml.Error } {
+    let out = std.bytes.Bytes.new()
+    toml.json_into(bytes, mut out)?
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args = std.os.args()
+        if args.len() > 1 {
+            std.sys.Stdio.eprintln("usage: toml_json [FILE]")
+            return 2u8
+        }
+        try {
+            let input = if args.len() == 1 {
+                std.sys.Fs.read(args[0])?
+            } else {
+                std.bytes.Bytes.into_vec(std.sys.Stdio.read_all_bytes(std.u64.MAX)?)
+            }
+            let out = convert(input)?
+            std.sys.Stdio.write_out(out.view_of())?
+            0u8
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("toml_json: cannot read $path ($kind)")
+                1u8
+            }
+            toml.Error { line, col, msg, .. } => {
+                std.sys.Stdio.eprintln("toml_json: invalid TOML at $line:$col: $msg")
+                1u8
+            }
+        }
+    }
+}
+
+test "toml_json: converts tables and arrays of tables and rejects invalid TOML" {
+    let src = "[blood]\nseed = \"v0.0.16\"\nflags = [\"--release\"]\n\n[[workload]]\nname = \"cd\"\nok = true\nparams = [2, 16]\n"
+    let out = convert(src)?
+    let text = out.to_str()?
+    let doc = std.json.Doc.parse(text)?
+    let root = doc.root()
+    assert root.get("blood").is_some()
+    assert root.get("workload").is_some()
+    assert (try convert("not = [valid")) is .Err(_)
+}

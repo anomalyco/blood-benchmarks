@@ -1294,7 +1294,7 @@ def main() -> int:
     ap.add_argument(
         "--version",
         default=None,
-        help="Blood receipts version override (default: .blood-version if results exist, else latest results/vX.Y.Z)",
+        help="Blood receipts version override (default: workspace.blood toolchain if results exist, else latest results/vX.Y.Z)",
     )
     ap.add_argument("--chart", default=None, help="Path to the `chart` CLI (else $CHART_BIN, else `chart` on PATH)")
     ap.add_argument("--render", action="store_true", help="Render PNGs (implied by --chart or $CHART_BIN)")

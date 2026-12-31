@@ -32,6 +32,8 @@ This repository proves **zero-`unsafe` Blood** against the fastest real-world Ru
 
 - `benches/<suite>/` — `bench.toml` (pre-declared headline, variant, rival, tier, caveats), `BUILD.md` (matching receipt verbatim), `run.sh` (reproducible shell script, POSIX sh or bash 4+), plus harness/rival code.
 - `results/<version>/` — sanitized raw `bbench` JSON receipts (`v0.0.12/`, `v0.0.13/`, etc.).
+- `workspace.blood`: single pinned `toolchain:` version and root workspace for `tools/` (locked by `package.lock`).
+- `tools/`: pure-Blood CI checks (`python_files.blood` no-new-Python ratchet, `check_repo.blood`, `toml_json.blood`). Write all new tooling, generators, and verifiers in Blood.
 - `harness/` — receipt-driven generators (`gen_site.py`, `gen_charts.py`).
 - `site/` — generated showcase (`index.html`, `charts/`).
 

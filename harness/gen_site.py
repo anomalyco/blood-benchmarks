@@ -2,7 +2,7 @@
 """Generate README.md scoreboard and site/index.html from committed JSON receipts.
 
 Zero external dependencies (Python 3 stdlib only). Every displayed numeric metric
-is parsed directly from `.blood-version`, `benches/`, and `results/v<version>/`.
+is parsed directly from `workspace.blood`, `benches/`, and `results/v<version>/`.
 Deterministic output: safe to gate in CI with `--check`.
 """
 
@@ -79,11 +79,21 @@ def _parse_version_tuple(version: str) -> tuple[int, int, int]:
 
 
 _RELEASE_DIR_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
+_TOOLCHAIN_PIN_RE = re.compile(r'^\s*toolchain:\s*"(\d+\.\d+\.\d+)"\s*$', re.MULTILINE)
+
+
+def read_toolchain_version(root: pathlib.Path) -> str:
+    """Read the single pinned toolchain version from root workspace.blood."""
+    manifest = root / "workspace.blood"
+    matches = _TOOLCHAIN_PIN_RE.findall(manifest.read_text(encoding="utf-8"))
+    if len(matches) != 1:
+        raise ValueError(f"expected exactly one toolchain pin in {manifest}, found {len(matches)}")
+    return matches[0]
 
 
 def default_receipts_version(root: pathlib.Path) -> str:
-    """Return pinned .blood-version if its results dir exists, else latest results/vX.Y.Z."""
-    pinned = (root / ".blood-version").read_text(encoding="utf-8").strip()
+    """Return pinned workspace.blood toolchain if its results dir exists, else latest results/vX.Y.Z."""
+    pinned = read_toolchain_version(root)
     res_root = root / "results"
     if (res_root / f"v{pinned}").is_dir():
         return pinned
@@ -5033,13 +5043,13 @@ def build_readme(
     pinned = (toolchain_version or meta["version"]).strip()
     if pinned != meta["version"]:
         compiler_pin_line = (
-            f"- **Compiler pin:** [`.blood-version`](.blood-version) (`{pinned}`); "
+            f"- **Compiler pin:** [`workspace.blood`](workspace.blood) (`toolchain: \"{pinned}\"`); "
             f"**displayed receipts:** `results/v{meta['version']}/` "
             f"(pre-launch captures; `v{pinned}` reruns in progress). "
             "`v0.0.19` is the first public `anomalyco/blood` release tarball.\n"
         )
     else:
-        compiler_pin_line = f"- **Compiler pin:** [`.blood-version`](.blood-version) (`{pinned}`).\n"
+        compiler_pin_line = f"- **Compiler pin:** [`workspace.blood`](workspace.blood) (`toolchain: \"{pinned}\"`).\n"
     return (
         "# blood-benchmarks\n\n"
         "Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Zig "
@@ -5063,7 +5073,9 @@ def build_readme(
         "## Layout\n\n"
         "```text\n"
         "blood-benchmarks/\n"
-        "├── .blood-version           # pinned Blood compiler release\n"
+        "├── workspace.blood          # pinned Blood toolchain version and tools/ workspace\n"
+        "├── package.lock             # locked Blood package dependencies for tools/\n"
+        "├── tools/                   # pure-Blood CI checks (Python ratchet, JSON, unsafe/FFI, TOML)\n"
         "├── benches/<name>/          # self-contained benchmark with package.blood + bench.toml\n"
         "├── harness/\n"
         "│   ├── run.sh               # thin wrapper around bbench (--hw --max-load 0.5 --lock --json)\n"
@@ -5076,11 +5088,13 @@ def build_readme(
         "└── METHODOLOGY.md           # fairness rules & submission guide\n"
         "```\n\n"
         "## Quickstart: Verify & Reproduce\n\n"
-        f"> **Toolchain note:** [`.blood-version`](.blood-version) is pinned to `{pinned}` — "
-        f"the [`anomalyco/blood` `v{pinned}`](https://github.com/anomalyco/blood/releases/tag/v{pinned}) public release tarball. "
-        "Step 1 works immediately on any machine with Python 3.11+ and `jq`; Steps 2–3 require the Blood toolchain (and `BLOOD_SRC` for repository-backed suites).\n\n"
-        "### 1. Verify committed receipts, charts, and site (Python 3.11+ and jq)\n\n"
+        f"> **Toolchain note:** [`workspace.blood`](workspace.blood) pins `toolchain: \"{pinned}\"` ("
+        f"the [`anomalyco/blood` `v{pinned}`](https://github.com/anomalyco/blood/releases/tag/v{pinned}) public release tarball). "
+        "The pure-Blood checks and Steps 2-3 require `blood` and `clang` (plus `jq` for `benches/lossless/verify.sh` and `BLOOD_SRC` for repository-backed suites); the remaining `harness/*.py` scripts require Python 3.11+ while they are migrated to Blood.\n\n"
+        "### 1. Verify committed receipts, charts, and site\n\n"
         "```sh\n"
+        "blood run tools.python_files.main\n"
+        "blood run tools.check_repo.main -- all\n"
         "python3 -B harness/gen_charts.py --check\n"
         "python3 -B harness/gen_site.py --check\n"
         "python3 -B harness/validate_receipts.py\n"
@@ -5089,7 +5103,7 @@ def build_readme(
         "### 2. Build and verify a standalone suite (requires `blood` and `clang`)\n\n"
         "```sh\n"
         "cd benches/clbg-kernels/fannkuch-redux\n"
-        "blood --db /tmp/fk.db load . && blood --db /tmp/fk.db build --release fannkuch_redux.main -o /tmp/fk-blood\n"
+        "blood build --release fannkuch_redux.main -o /tmp/fk-blood\n"
         "${CC:-clang} -O3 -march=x86-64-v3 c/main.c -o /tmp/fk-c\n"
         "diff -u <(/tmp/fk-blood 10) <(/tmp/fk-c 10) && echo 'exact parity OK'\n"
         "```\n\n"
@@ -6614,13 +6628,13 @@ def main() -> int:
         "--version",
         type=str,
         default=None,
-        help="Blood receipts version override (default: .blood-version if results exist, else latest results/vX.Y.Z)",
+        help="Blood receipts version override (default: workspace.blood toolchain if results exist, else latest results/vX.Y.Z)",
     )
     parser.add_argument("--check", action="store_true", help="Exit non-zero if README.md or site/index.html are out of date")
     args = parser.parse_args()
 
     root = args.root.resolve()
-    toolchain_version = (root / ".blood-version").read_text(encoding="utf-8").strip()
+    toolchain_version = read_toolchain_version(root)
     version = (args.version or default_receipts_version(root)).strip()
     headlines, workloads, meta = parse_all(root, version)
     specs = load_chart_specs(root, version)
