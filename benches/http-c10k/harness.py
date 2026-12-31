@@ -1446,7 +1446,6 @@ def build_receipt(
                 "PR #9262 (eb253428cc8): lossless bsqlite open_memory keep_main commit optimizations (shared pin with workflows-10k)",
             ],
             "note": (
-                "Private repository access is required to rebuild Blood while pre-alpha. "
                 "Built natively on the measurement host directly from the pinned commit."
             ),
         },

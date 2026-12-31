@@ -52,12 +52,27 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Check for private hostnames, paths, or session IDs
+      - name: Check for private identifiers and attribution trailers
         run: |
           set -euo pipefail
           if git grep -n -I -E '(kitbox|/Users/|/home/exedev|\bses_|tail[0-9a-f]{6}\.ts\.net|exedev|/private/var|/var/folders)' -- ':(exclude).github/workflows/ci.yml'; then
             echo "::error::Private host, path, or session identifier detected in tracked files."
             exit 1
+          else
+            rc=$?
+            if [ "$rc" -ne 1 ]; then
+              echo "::error::git grep failed with exit code $rc."
+              exit "$rc"
+            fi
+          fi
+          rc=0
+          git grep -n -I -E '^[[:space:]]*(Generated with |[Aa]ssisted-[Bb]y:|[Aa]ssisted by |Co-[Aa]uthored-[Bb]y:.*(\[bot\]|[[:space:]]AI[[:space:]]|Assistant))' -- ':(exclude).github/workflows/ci.yml' || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::Attribution trailer detected in tracked files."
+            exit 1
+          elif [ "$rc" -ne 1 ]; then
+            echo "::error::git grep failed with exit code $rc."
+            exit "$rc"
           fi
 
       - name: Install Blood toolchain

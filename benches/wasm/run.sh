@@ -4,8 +4,7 @@
 # (`bench/wasm/`) from isolated staged workspaces (never mutating BLOOD_SRC),
 # verifies expected.tsv parity, and runs `run.mjs` on Node (V8) and Bun (JSC).
 #
-# Distinct from `benches/wasm-opt` (native bwasmopt optimizer) and the private
-# standalone `bwasm` runtime.
+# Distinct from `benches/wasm-opt` (native bwasmopt optimizer).
 #
 # Environment knobs:
 #   BLOOD_SRC=/path/to/blood   (optional local checkout; otherwise clones BLOOD_REPO)
