@@ -4,7 +4,7 @@ set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")"
 for script in *.sh; do bash -n "$script"; done
-plan=$(python3 -c 'import json,sys,tomllib; json.dump(tomllib.load(sys.stdin.buffer),sys.stdout)' <bench.toml)
+plan=$(cd ../.. && "${BLOOD:-blood}" run tools.toml_json.main -- benches/lossless/bench.toml)
 seed=$(jq -er .blood.seed <<<"$plan")
 receipt="../../results/$seed/lossless.json"
 hash=$(sha256sum run.sh build.sh rivals.sh compare.sh bench.toml blood/*.blood c/* | sha256sum)

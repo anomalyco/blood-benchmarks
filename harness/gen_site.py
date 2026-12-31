@@ -2,7 +2,7 @@
 """Generate README.md scoreboard and site/index.html from committed JSON receipts.
 
 Zero external dependencies (Python 3 stdlib only). Every displayed numeric metric
-is parsed directly from `.blood-version`, `benches/`, and `results/v<version>/`.
+is parsed directly from `workspace.blood`, `benches/`, and `results/v<version>/`.
 Deterministic output: safe to gate in CI with `--check`.
 """
 
@@ -79,11 +79,21 @@ def _parse_version_tuple(version: str) -> tuple[int, int, int]:
 
 
 _RELEASE_DIR_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
+_TOOLCHAIN_PIN_RE = re.compile(r'^\s*toolchain:\s*"(\d+\.\d+\.\d+)"\s*$', re.MULTILINE)
+
+
+def read_toolchain_version(root: pathlib.Path) -> str:
+    """Read the single pinned toolchain version from root workspace.blood."""
+    manifest = root / "workspace.blood"
+    matches = _TOOLCHAIN_PIN_RE.findall(manifest.read_text(encoding="utf-8"))
+    if len(matches) != 1:
+        raise ValueError(f"expected exactly one toolchain pin in {manifest}, found {len(matches)}")
+    return matches[0]
 
 
 def default_receipts_version(root: pathlib.Path) -> str:
-    """Return pinned .blood-version if its results dir exists, else latest results/vX.Y.Z."""
-    pinned = (root / ".blood-version").read_text(encoding="utf-8").strip()
+    """Return pinned workspace.blood toolchain if its results dir exists, else latest results/vX.Y.Z."""
+    pinned = read_toolchain_version(root)
     res_root = root / "results"
     if (res_root / f"v{pinned}").is_dir():
         return pinned
@@ -2161,256 +2171,6 @@ def parse_all(root: pathlib.Path, version: str) -> tuple[list[dict[str, Any]], l
             [ob_sub_matched, ob_sub_imm],
         )
 
-    # 5. ray-tracer
-    if (res_dir / "ray-tracer.json").exists() and (res_dir / "ray-tracer-bvh.json").exists():
-        rt = load_json(res_dir / "ray-tracer.json")
-        rtb = load_json(res_dir / "ray-tracer-bvh.json")
-        rt_c = short_compiler(rtb["versions"].get("blood"), version)
-        compiler_strings.append(rt_c)
-        rtb_abba_360 = rtb["abba_wall_ms_linux-x86_64-vm"]["stairs_640x360_r6"]
-        rtb_abba_720 = rtb["abba_wall_ms_linux-x86_64-vm"]["stairs_1280x720_r4"]
-        rtb_perf_360 = rtb["perf_stat_all_user_linux-x86_64-vm"]["blood_bvh_par_640x360_r5"]
-        rtb_perf_720 = rtb["perf_stat_all_user_linux-x86_64-vm"]["blood_bvh_par_1280x720_r3"]
-        rt_ref_360 = rtb["reference_rattle_fast_linux-x86_64-vm"]["stairs_640x360"]
-        rt_ref_720 = rtb["reference_rattle_fast_linux-x86_64-vm"]["stairs_1280x720"]
-        rt_ref_360_min_abba = min(rt_ref_360["abba_median_ms"])
-        rt_base_360 = rt["bbench_median_ms"]["abba1_stairs_640x360_r5"]
-        rt_sp_base_360 = rt_base_360["rattle_fast"]["median_ms"] / rt_base_360["blood_simd_par"]["median_ms"]
-        rt_bvh_vs_base_360 = rtb_abba_360["base"]["median_ms"] / rtb_abba_360["bvh"]["median_ms"]
-        # Chain the two in-session ratios instead of dividing cross-session medians directly.
-        rt_sp_360_chained = rt_sp_base_360 * rt_bvh_vs_base_360
-        rt_sp_360_unchained = rt_ref_360_min_abba / rtb_abba_360["bvh"]["median_ms"]
-        rt_base_shift_pct = (
-            (rtb_abba_360["base"]["median_ms"] - rt_base_360["blood_simd_par"]["median_ms"])
-            / rt_base_360["blood_simd_par"]["median_ms"]
-            * 100.0
-        )
-        rt_sp_360_perf = (rt_ref_360["perf_elapsed_s"] * 1000.0) / (rtb_perf_360["elapsed_s"] * 1000.0)
-        rt_sp_720_perf = (rt_ref_720["perf_elapsed_s"] * 1000.0) / (rtb_perf_720["elapsed_s"] * 1000.0)
-        rt_rss_360 = rtb["time_inside_bwrap_linux-x86_64-vm"]["blood_bvh_par_640x360"]["rss_kib"] / 1024.0
-        rt_riv_rss_360 = rt_ref_360["rss_kib"] / 1024.0
-        rt_bin_kib = rtb["safety_and_build"]["binary_stripped_bytes"] / 1024.0
-        rt_par = rtb["parity"]["stairs_640x360_vs_rattle_fast"]
-
-        rt_variants = [
-            {
-                "name": "blood BVH/beam 640×360 (ABBA)",
-                "metric": fmt_ms(rtb_abba_360["bvh"]["median_ms"]),
-                "spread": f"± {rtb_abba_360['bvh']['mad_ms']:.2f} ms",
-                "ci": f"perf {rtb_perf_360['elapsed_s']*1000:.1f} ms",
-                "rss_mib": rt_rss_360,
-                "bin_kib": rt_bin_kib,
-                "insns": rtb_perf_360["instructions"],
-                "parity": f"MAD {rt_par['mad_per_channel_255']:.4f}",
-            },
-            {
-                "name": "blood base SIMD 640×360 (ABBA)",
-                "metric": fmt_ms(rtb_abba_360["base"]["median_ms"]),
-                "spread": f"± {rtb_abba_360['base']['mad_ms']:.2f} ms",
-                "ci": "no BVH8/beam",
-                "rss_mib": rtb["time_inside_bwrap_linux-x86_64-vm"]["blood_base_par_640x360"]["rss_kib"] / 1024.0,
-                "bin_kib": rt["build"]["blood_stairs_stripped_bytes"] / 1024.0,
-                "insns": rtb["perf_stat_all_user_linux-x86_64-vm"]["blood_base_par_640x360_r3"]["instructions"],
-                "parity": f"MAD {rt['ppm_parity']['stairs_640x360']['mad_per_channel_255']:.4f}",
-            },
-            {
-                "name": "rattle-fast 640×360 (ABBA min)",
-                "metric": fmt_ms(rt_ref_360_min_abba),
-                "spread": f"block2 {max(rt_ref_360['abba_median_ms']):.1f} ms",
-                "ci": f"perf {rt_ref_360['perf_elapsed_s']*1000:.1f} ms",
-                "rss_mib": rt_riv_rss_360,
-                "bin_kib": rt["build"]["rattle_demo_stripped_bytes"] / 1024.0,
-                "insns": rt_ref_360["instructions"],
-                "parity": "BASELINE",
-            },
-            {
-                "name": "blood BVH/beam 1280×720 (perf)",
-                "metric": fmt_ms(rtb_perf_720["elapsed_s"] * 1000.0),
-                "spread": f"± {rtb_perf_720['elapsed_sd_s']*1000:.2f} ms",
-                "ci": f"ABBA {rtb_abba_720['bvh']['median_ms']:.0f} ms (spike)",
-                "rss_mib": rtb["time_inside_bwrap_linux-x86_64-vm"]["blood_bvh_par_1280x720"]["rss_kib"] / 1024.0,
-                "bin_kib": rt_bin_kib,
-                "insns": rtb_perf_720["instructions"],
-                "parity": "99.99% vs base",
-            },
-            {
-                "name": "rattle-fast 1280×720 (perf)",
-                "metric": fmt_ms(rt_ref_720["perf_elapsed_s"] * 1000.0),
-                "spread": "r=3 inside bwrap",
-                "ci": f"ABBA {rt_ref_720['abba_median_ms'][0]:.0f} ms",
-                "rss_mib": rt_ref_720["rss_kib"] / 1024.0,
-                "bin_kib": rt["build"]["rattle_demo_stripped_bytes"] / 1024.0,
-                "insns": rt_ref_720["instructions"],
-                "parity": "BASELINE",
-            },
-        ]
-        rt_cross_caveat = (
-            f"Cross-session / provisional (unqualified until interleaved in one session): "
-            f"the 6-run ABBA block in ray-tracer-bvh.json interleaved Blood base ({rtb_abba_360['base']['median_ms']:.2f} ms) vs Blood BVH ({rtb_abba_360['bvh']['median_ms']:.2f} ms) = {rt_bvh_vs_base_360:.2f}× only. "
-            f"Rattle ({rt_ref_360_min_abba:.2f} ms) was recorded in the earlier ray-tracer.json session where Blood base was {rt_base_360['blood_simd_par']['median_ms']:.1f} ms ({rt_base_shift_pct:+.1f}% session shift). "
-            f"Chaining the two in-session ratios ({rt_sp_base_360:.3f} × {rt_bvh_vs_base_360:.3f}) gives {rt_sp_360_chained:.2f}× (not raw unchained {rt_sp_360_unchained:.2f}×)."
-        )
-        rt_sub_360 = make_entry(
-            id="ray-tracer-360p",
-            suite="ray-tracer",
-            name="ray-tracer (BVH 360p, chained)",
-            workload="stairs 640×360, chained cross-session (provisional)",
-            category="Graphics",
-            tier=TIER_SAFE,
-            blood_label="blood BVH8/beam (chained)",
-            blood_val=fmt_ms(rtb_abba_360["bvh"]["median_ms"]),
-            rival_label="rattle-fast (prior session)",
-            rival_val=fmt_ms(rt_ref_360_min_abba),
-            speedup=rt_sp_360_chained,
-            outcome="unqualified",
-            direction="faster",
-            verdict_detail="Provisional / cross-session (unqualified until Blood BVH and Rattle are interleaved in one session).",
-            rss_mib=rt_rss_360,
-            rival_rss_mib=rt_riv_rss_360,
-            bin_kib=rt_bin_kib,
-            insns=rtb_perf_360["instructions"],
-            parity=PARITY_PPM,
-            parity_detail=f"Perceptual PPM parity: MAD {rt_par['mad_per_channel_255']:.5f}/255, {rt_par['exact_pct']}% exact, max diff {rt_par['max_diff']}",
-            digest=rtb["safety_and_build"]["determinism_640x360_ppm_sha256"][:16],
-            receipt=f"{rel_res}/ray-tracer-bvh.json",
-            compiler=rt_c,
-            runs_note="cross-session / provisional (chained: 6-run BVH vs base × 5-run base vs Rattle)",
-            description="BVH8 + 32-packet AoSoA beam-culled ray tracer vs Rattle (chained across two sessions; unqualified until interleaved in one session).",
-            summary_note=f"Cross-session / provisional: chained {rt_sp_base_360:.3f}× × {rt_bvh_vs_base_360:.3f}× = {rt_sp_360_chained:.2f}× (Blood base shifted {rt_base_360['blood_simd_par']['median_ms']:.1f} → {rtb_abba_360['base']['median_ms']:.2f} ms); {fmt_insns(rtb_perf_360['instructions'])} vs {fmt_insns(rt_ref_360['instructions'])} insns ({fmt_speedup(rt_ref_360['instructions'] / rtb_perf_360['instructions'])}).",
-            caveats=[
-                rt_cross_caveat,
-                "Deterministic across 1T and 8T (exact PPM SHA-256).",
-            ],
-            variants=rt_variants,
-        )
-        rt_sub_bvh_vs_base = make_entry(
-            id="ray-tracer-bvh-vs-base",
-            suite="ray-tracer",
-            name="ray-tracer (BVH vs Blood base 360p)",
-            workload="stairs 640×360, same-session ABBA (Blood vs Blood)",
-            category="Graphics",
-            tier=TIER_SAFE,
-            blood_label="blood BVH8/beam",
-            blood_val=fmt_ms(rtb_abba_360["bvh"]["median_ms"]),
-            rival_label="blood base SIMD (same session)",
-            rival_val=fmt_ms(rtb_abba_360["base"]["median_ms"]),
-            speedup=rt_bvh_vs_base_360,
-            outcome="unqualified",
-            direction="faster",
-            verdict_detail="Provisional internal self-comparison (n=6 ABBA inside bwrap, custom JSON, not bbench.v1).",
-            rss_mib=rt_rss_360,
-            rival_rss_mib=rtb["time_inside_bwrap_linux-x86_64-vm"]["blood_base_par_640x360"]["rss_kib"] / 1024.0,
-            bin_kib=rt_bin_kib,
-            insns=rtb_perf_360["instructions"],
-            parity=PARITY_PPM,
-            parity_detail="Same-session Blood BVH vs Blood base SIMD",
-            digest=rtb["safety_and_build"]["determinism_640x360_ppm_sha256"][:16],
-            receipt=f"{rel_res}/ray-tracer-bvh.json",
-            compiler=rt_c,
-            runs_note="6 runs ABBA (Blood BVH vs Blood base only)",
-            description="Direct in-session 6-run ABBA comparison of Blood BVH8/beam against Blood pre-BVH base SIMD.",
-            summary_note=f"Same-session 6-run ABBA ({rtb_abba_360['base']['median_ms']:.2f} / {rtb_abba_360['bvh']['median_ms']:.2f} ms = {rt_bvh_vs_base_360:.2f}×); internal Blood-vs-Blood comparison (does not interleave Rattle).",
-            caveats=["Internal Blood-vs-Blood ABBA block (n=6, custom receipt, not bbench.v1)."],
-            variants=rt_variants,
-        )
-        rt_sub_720 = make_entry(
-            id="ray-tracer-720p",
-            suite="ray-tracer",
-            name="ray-tracer (BVH 720p)",
-            workload="stairs 1280×720, 8 vCPU (cross-session perf stat)",
-            category="Graphics",
-            tier=TIER_SAFE,
-            blood_label="blood BVH8/beam",
-            blood_val=fmt_ms(rtb_perf_720["elapsed_s"] * 1000.0),
-            rival_label="rattle-fast (prior session)",
-            rival_val=fmt_ms(rt_ref_720["perf_elapsed_s"] * 1000.0),
-            speedup=rt_sp_720_perf,
-            outcome="unqualified",
-            direction="faster",
-            verdict_detail="Provisional / cross-session (n=3 perf stat elapsed, not interleaved ABBA bbench.v1).",
-            rss_mib=rtb["time_inside_bwrap_linux-x86_64-vm"]["blood_bvh_par_1280x720"]["rss_kib"] / 1024.0,
-            rival_rss_mib=rt_ref_720["rss_kib"] / 1024.0,
-            bin_kib=rt_bin_kib,
-            insns=rtb_perf_720["instructions"],
-            parity=PARITY_PPM,
-            parity_detail="99.993% exact vs baseline Blood (which is 99.496% exact vs Rattle)",
-            receipt=f"{rel_res}/ray-tracer-bvh.json",
-            compiler=rt_c,
-            runs_note="3 runs perf stat inside bwrap (cross-session)",
-            description="720p BVH8/beam ray tracer using perf stat elapsed (ABBA block experienced a host load spike 0.82 -> 3.99).",
-            summary_note=f"Cross-session / provisional: {fmt_insns(rtb_perf_720['instructions'])} vs {fmt_insns(rt_ref_720['instructions'])} insns ({fmt_speedup(rt_ref_720['instructions'] / rtb_perf_720['instructions'])}); ABBA during load spike was {fmt_ms(rtb_abba_720['bvh']['median_ms'])}.",
-            caveats=[rtb_abba_720["note"], "Cross-session perf-stat elapsed vs prior-session Rattle reference (unqualified)."],
-            variants=rt_variants,
-        )
-        rt_sub_base = make_entry(
-            id="ray-tracer-base",
-            suite="ray-tracer",
-            name="ray-tracer (base SIMD 360p)",
-            workload="stairs 640×360, pre-BVH (ABBA, n=5)",
-            category="Graphics",
-            tier=TIER_SAFE,
-            blood_label="blood SIMD (no BVH)",
-            blood_val=fmt_ms(rt_base_360["blood_simd_par"]["median_ms"]),
-            rival_label="rattle-fast",
-            rival_val=fmt_ms(rt_base_360["rattle_fast"]["median_ms"]),
-            speedup=rt_sp_base_360,
-            outcome="unqualified",
-            direction="slower",
-            verdict_detail="Provisional (n=5 ABBA inside bwrap, custom JSON summary, not bbench.v1; Welch p=0.6).",
-            rss_mib=rt["time_inside_bwrap"]["blood_simd_par_stairs_640x360"]["rss_kib"] / 1024.0,
-            rival_rss_mib=rt_riv_rss_360,
-            bin_kib=rt["build"]["blood_stairs_stripped_bytes"] / 1024.0,
-            insns=rt["perf_stat_all_user"]["blood_simd_par_stairs_640x360_r3"]["instructions"],
-            parity=PARITY_PPM,
-            parity_detail="MAD 0.00588/255, 99.49% exact vs rattle-fast",
-            receipt=f"{rel_res}/ray-tracer.json",
-            compiler=rt_c,
-            runs_note="5 runs ABBA inside bwrap (same session vs Rattle)",
-            description="Earlier single-packet f32x8 baseline without BVH8 or beam culling (kept for honest progression).",
-            summary_note=f"Prior to BVH8/beam upgrade; {fmt_insns(rt['perf_stat_all_user']['blood_simd_par_stairs_640x360_r3']['instructions'])} vs {fmt_insns(rt_ref_360['instructions'])} insns ({fmt_speedup(rt_sp_base_360)} wall).",
-            caveats=["Retained for progression; superseded by main_bvh.blood; n=5 (<10), custom JSON receipt."],
-            variants=rt_variants,
-        )
-        add_both(
-            make_entry(
-                id="ray-tracer",
-                suite="ray-tracer",
-                name="ray-tracer",
-                workload="stairs 640×360 BVH8/beam (chained, cross-session)",
-                category="Graphics",
-                tier=TIER_SAFE,
-                headline=True,
-                blood_label="blood BVH8/beam (chained)",
-                blood_val=f"{rt_sp_360_chained:.2f}× chained",
-                rival_label="rattle-fast (prior session)",
-                rival_val="1.00× base",
-                metric_kind="geomean",
-                speedup=rt_sp_360_chained,
-                outcome="unqualified",
-                direction="faster",
-                verdict_detail="Cross-session / provisional (unqualified until interleaved in one session).",
-                rss_mib=rt_rss_360,
-                rival_rss_mib=rt_riv_rss_360,
-                bin_kib=rt_bin_kib,
-                insns=rtb_perf_360["instructions"],
-                parity=PARITY_PPM,
-                parity_detail=f"Perceptual PPM parity: MAD {rt_par['mad_per_channel_255']:.5f}/255 ({rt_par['exact_pct']}% exact, max diff {rt_par['max_diff']})",
-                digest=rtb["safety_and_build"]["determinism_640x360_ppm_sha256"][:16],
-                receipt=f"{rel_res}/ray-tracer-bvh.json",
-                compiler=rt_c,
-                runs_note="cross-session / provisional (unqualified until interleaved in one session)",
-                description="AVX2 BVH8 + 32-packet beam-culled ray tracer (0 unsafe, 0 %zmm, 2 @overflow(wrap) RNG helpers) vs Rattle.",
-                summary_note=f"Cross-session / provisional (unqualified until interleaved in one session): chained {rt_sp_360_chained:.2f}× (in-session BVH vs Blood base {rt_bvh_vs_base_360:.2f}×, {rtb_abba_360['base']['median_ms']:.2f}/{rtb_abba_360['bvh']['median_ms']:.2f} ms; pre-BVH base vs Rattle {rt_sp_base_360:.3f}×; base shifted {rt_base_shift_pct:+.1f}%). {fmt_speedup(rt_ref_360['instructions'] / rtb_perf_360['instructions'])} fewer insns, {rt_riv_rss_360 / rt_rss_360:.1f}× lower RSS.",
-                caveats=[
-                    rt_cross_caveat,
-                    f"Floating-point ray tracing is not bit-exact with Rattle's image (MAD {rt_par['mad_per_channel_255']:.5f}/255, {rt_par['exact_pct']}% exact, {rt_par['within_1_pct']:.2f}% within ±1, max diff {rt_par['max_diff']}).",
-                    "Only the stairs scene (27 triangles) is benchmarked here, not larger multi-million-triangle scenes.",
-                ],
-                variants=rt_variants,
-            ),
-            [rt_sub_360, rt_sub_bvh_vs_base, rt_sub_720, rt_sub_base],
-        )
-
     # 6. related-post-gen
     if (res_dir / "related-post-gen.json").exists() and (res_dir / "related-post-gen-5k.json").exists():
         rpg20 = load_json(res_dir / "related-post-gen.json")
@@ -3592,335 +3352,6 @@ def parse_all(root: pathlib.Path, version: str) -> tuple[list[dict[str, Any]], l
             wg_subs,
         )
 
-    # 13. zlib
-    if (res_dir / "zlib.json").exists() and "compress" in load_json(res_dir / "zlib.json"):
-        zl = load_json(res_dir / "zlib.json")
-
-        def zl_find_c(corpus: str, proc: str, fmt: str, level: int, codec: str) -> dict[str, Any]:
-            for r in zl["compress"]:
-                if r["set"] == corpus and r["process"] == proc and r["format"] == fmt and r["level"] == level and r["codec"] == codec:
-                    return r
-            raise KeyError((corpus, proc, fmt, level, codec))
-
-        def zl_find_d(corpus: str, proc: str, fmt: str, codec: str) -> dict[str, Any]:
-            for r in zl["decompress"]:
-                if r["set"] == corpus and r["process"] == proc and r["format"] == fmt and r["codec"] == codec:
-                    return r
-            raise KeyError((corpus, proc, fmt, codec))
-
-        zd_b = zl_find_d("silesia", "warm", "zlib", "blood-v012")
-        zd_ld = zl_find_d("silesia", "warm", "zlib", "libdeflate-clang-v3")
-        zd_rt = zl_find_d("silesia", "warm", "zlib", "rattle-faster")
-        zd_unp = zl_find_d("silesia", "warm", "zlib", "rattle-assembly-unproved")
-        zd_f_b = zl_find_d("silesia", "fresh", "zlib", "blood-v012")
-        zd_f_ld = zl_find_d("silesia", "fresh", "zlib", "libdeflate-clang-v3")
-
-        zc6_b = zl_find_c("silesia", "warm", "zlib", 6, "blood-v012")
-        zc6_ld = zl_find_c("silesia", "warm", "zlib", 6, "libdeflate-clang-v3")
-        zc6_rt = zl_find_c("silesia", "warm", "zlib", 6, "rattle-faster")
-        zc1_b = zl_find_c("silesia", "warm", "zlib", 1, "blood-v012")
-        zc1_ld = zl_find_c("silesia", "warm", "zlib", 1, "libdeflate-clang-v3")
-        zc6_full = zl_find_c("silesia", "warm", "zlib", 6, "blood-v012-ltofull")
-        zc9_b = zl_find_c("silesia", "warm", "zlib", 9, "blood-v012")
-        zc9_full = zl_find_c("silesia", "warm", "zlib", 9, "blood-v012-ltofull")
-        zc9_ld = zl_find_c("silesia", "warm", "zlib", 9, "libdeflate-clang-v3")
-        zc6_cf_b = zl_find_c("canterbury", "fresh", "zlib", 6, "blood-v012")
-        zc6_cf_ld = zl_find_c("canterbury", "fresh", "zlib", 6, "libdeflate-clang-v3")
-        zl_silesia_bytes = zc6_b["raw_bytes"]
-        zl_spreads = [r["median_spread_pct"] for r in zl["compress"] if "median_spread_pct" in r]
-        zl_med_spread = statistics.median(zl_spreads) if zl_spreads else 0.0
-        zl_spread_gt10 = sum(1 for x in zl_spreads if x > 10.0)
-
-        zl_d_variants = [
-            {
-                "name": r["codec"],
-                "metric": f"{r['geomean_all_mibs']:.1f} MiB/s",
-                "spread": f"agg {r['agg_libdeflate6_mibs']:.1f} MiB/s",
-                "ci": f"{r['vs_libdeflate_v3']:.2f}× vs libdeflate",
-                "rss_mib": None,
-                "bin_kib": None,
-                "insns": None,
-                "parity": "no digest",
-            }
-            for r in zl["decompress"]
-            if r["set"] == "silesia" and r["process"] == "warm" and r["format"] == "zlib"
-        ]
-        zl_c6_variants = [
-            {
-                "name": r["codec"],
-                "metric": f"{r['geomean_mibs']:.1f} MiB/s",
-                "spread": f"ratio {r['ratio']*100:.2f}%",
-                "ci": f"{r['vs_libdeflate_v3']:.2f}× vs libdeflate",
-                "rss_mib": None,
-                "bin_kib": None,
-                "insns": None,
-                "parity": "no digest",
-            }
-            for r in zl["compress"]
-            if r["set"] == "silesia" and r["process"] == "warm" and r["format"] == "zlib" and r["level"] == 6
-        ]
-        zl_c9_variants = [
-            {
-                "name": r["codec"],
-                "metric": f"{r['geomean_mibs']:.1f} MiB/s",
-                "spread": f"ratio {r['ratio']*100:.2f}% · spread {r.get('median_spread_pct', 0):.1f}%",
-                "ci": f"{r['vs_libdeflate_v3']:.2f}× vs libdeflate",
-                "rss_mib": None,
-                "bin_kib": None,
-                "insns": None,
-                "parity": "none",
-            }
-            for r in zl["compress"]
-            if r["set"] == "silesia" and r["process"] == "warm" and r["format"] == "zlib" and r["level"] == 9
-        ]
-        zl_verdict_note = "Provisional / unqualified: zlib.json lacks bbench.v1 schema, host/compiler metadata, raw samples, and parity digest; excluded from qualified win counts."
-        zl_caveats = [
-            "Provisional / unqualified: zlib.json has only compress, decompress, and per_file_silesia (no bbench.v1 schema, host/compiler metadata, RSS, PMU counters, raw samples, or parity digest). benches/zlib/ has no bench.toml or rival driver.",
-            f"Silesia rows cover {zl_silesia_bytes:,} raw bytes (~{zl_silesia_bytes / (212_000_000) * 100:.1f}% of the full 212 MB Silesia corpus); per_file_silesia is empty, so included files are not listed.",
-            f"Recorded median_spread_pct across {len(zl_spreads)} compress rows has median {zl_med_spread:.2f}% ({zl_spread_gt10}/{len(zl_spreads)} above 10%).",
-            f"Silesia warm L6 compress: {fmt_speedup(zc6_b['vs_libdeflate_v3'])} vs libdeflate (tighter ratio {zc6_b['ratio']*100:.2f}% vs {zc6_ld['ratio']*100:.2f}%), but {fmt_speedup(zc6_b['vs_rattle_faster'])} vs rattle-faster ({zc6_rt['geomean_mibs']:.1f} MiB/s). Full LTO is slower at L6 ({zc6_full['agg_mibs']:.1f} vs {zc6_b['agg_mibs']:.1f} MiB/s agg).",
-            f"Standard release (blood-v012) is shown consistently across L1/L6/L9; L9 full-LTO ({zc9_full['vs_libdeflate_v3']:.2f}× vs {zc9_b['vs_libdeflate_v3']:.2f}× standard) is listed separately.",
-            f"Fresh-process Canterbury L6 is {fmt_speedup(zc6_cf_b['vs_libdeflate_v3'])} vs libdeflate due to cold-start overhead on small files.",
-        ]
-        zl_subs = [
-            make_entry(
-                id="zlib-decomp-silesia",
-                suite="zlib",
-                name="zlib (decompress Silesia)",
-                workload="Silesia subset (15.5 MB) warm zlib (geomean MiB/s)",
-                category="Compression",
-                tier=TIER_SAFE,
-                blood_label="blood-v012",
-                blood_val=f"{zd_b['geomean_all_mibs']:,.0f} MiB/s",
-                rival_label="libdeflate (v3)",
-                rival_val=f"{zd_ld['geomean_all_mibs']:,.0f} MiB/s",
-                metric_kind="throughput",
-                speedup=zd_b["vs_libdeflate_v3"],
-                outcome="unqualified",
-                direction="faster",
-                verdict_detail=zl_verdict_note,
-                parity=PARITY_NONE,
-                parity_detail="No schema, host, raw samples, or parity digest in zlib.json",
-                receipt=f"{rel_res}/zlib.json",
-                compiler=f"blood {version}",
-                runs_note=f"Silesia subset ({zl_silesia_bytes:,} B), warm process",
-                description="std.compress.deflate zlib decompression across a 15.5 MB Silesia subset (~7% of 212 MB).",
-                summary_note=f"{fmt_speedup(zd_b['vs_rattle_faster'])} vs rattle-faster ({zd_rt['geomean_all_mibs']:.0f} MiB/s); fresh process {fmt_speedup(zd_f_b['vs_libdeflate_v3'])}.",
-                caveats=zl_caveats,
-                variants=zl_d_variants,
-            ),
-            make_entry(
-                id="zlib-comp-l1",
-                suite="zlib",
-                name="zlib (compress L1)",
-                workload="Silesia subset warm zlib level 1",
-                category="Compression",
-                tier=TIER_SAFE,
-                blood_label="blood-v012",
-                blood_val=f"{zc1_b['geomean_mibs']:.1f} MiB/s",
-                rival_label="libdeflate (v3)",
-                rival_val=f"{zc1_ld['geomean_mibs']:.1f} MiB/s",
-                metric_kind="throughput",
-                speedup=zc1_b["vs_libdeflate_v3"],
-                outcome="unqualified",
-                verdict_detail=zl_verdict_note,
-                parity=PARITY_NONE,
-                parity_detail="No schema, host, raw samples, or parity digest in zlib.json",
-                receipt=f"{rel_res}/zlib.json",
-                compiler=f"blood {version}",
-                runs_note="Silesia corpus, warm process, level 1",
-                description="Level-1 zlib compression throughput.",
-                summary_note=f"Ratio {zc1_b['ratio']*100:.2f}% vs libdeflate {zc1_ld['ratio']*100:.2f}%.",
-                caveats=zl_caveats,
-                variants=zl_c6_variants,
-            ),
-            make_entry(
-                id="zlib-comp-l6",
-                suite="zlib",
-                name="zlib (compress L6)",
-                workload="Silesia subset warm zlib level 6",
-                category="Compression",
-                tier=TIER_SAFE,
-                blood_label="blood-v012",
-                blood_val=f"{zc6_b['geomean_mibs']:.1f} MiB/s",
-                rival_label="libdeflate (v3)",
-                rival_val=f"{zc6_ld['geomean_mibs']:.1f} MiB/s",
-                metric_kind="throughput",
-                speedup=zc6_b["vs_libdeflate_v3"],
-                outcome="unqualified",
-                verdict_detail=zl_verdict_note,
-                parity=PARITY_NONE,
-                parity_detail="No schema, host, raw samples, or parity digest in zlib.json",
-                receipt=f"{rel_res}/zlib.json",
-                compiler=f"blood {version}",
-                runs_note="Silesia corpus, warm process, level 6",
-                description="Level-6 zlib compression throughput vs libdeflate.",
-                summary_note=f"Tighter ratio ({zc6_b['ratio']*100:.2f}% vs {zc6_ld['ratio']*100:.2f}%); {fmt_speedup(zc6_b['vs_rattle_faster'])} vs rattle-faster.",
-                caveats=zl_caveats,
-                variants=zl_c6_variants,
-            ),
-            make_entry(
-                id="zlib-comp-l6-rattle",
-                suite="zlib",
-                name="zlib (L6 vs rattle-faster)",
-                workload="Silesia subset warm zlib level 6",
-                category="Compression",
-                tier=TIER_SAFE,
-                blood_label="blood-v012",
-                blood_val=f"{zc6_b['geomean_mibs']:.1f} MiB/s",
-                rival_label="rattle-faster",
-                rival_val=f"{zc6_rt['geomean_mibs']:.1f} MiB/s",
-                metric_kind="throughput",
-                speedup=zc6_b["vs_rattle_faster"],
-                outcome="unqualified",
-                verdict_detail=zl_verdict_note,
-                parity=PARITY_NONE,
-                parity_detail="No schema, host, raw samples, or parity digest in zlib.json",
-                receipt=f"{rel_res}/zlib.json",
-                compiler=f"blood {version}",
-                runs_note="Silesia corpus, warm process, level 6",
-                description=f"Level-6 zlib compression against rattle-faster (same {zc6_b['ratio']*100:.2f}% compression ratio).",
-                summary_note="Honest loss: rattle-faster leads warm L6 compression on Silesia (same ratio).",
-                caveats=zl_caveats,
-                variants=zl_c6_variants,
-            ),
-            make_entry(
-                id="zlib-comp-l6-canterbury-fresh",
-                suite="zlib",
-                name="zlib (Canterbury fresh L6)",
-                workload="Canterbury fresh-process zlib level 6",
-                category="Compression",
-                tier=TIER_SAFE,
-                blood_label="blood-v012",
-                blood_val=f"{zc6_cf_b['geomean_mibs']:.1f} MiB/s",
-                rival_label="libdeflate (v3)",
-                rival_val=f"{zc6_cf_ld['geomean_mibs']:.1f} MiB/s",
-                metric_kind="throughput",
-                speedup=zc6_cf_b["vs_libdeflate_v3"],
-                outcome="unqualified",
-                verdict_detail=zl_verdict_note,
-                parity=PARITY_NONE,
-                parity_detail="No schema, host, raw samples, or parity digest in zlib.json",
-                receipt=f"{rel_res}/zlib.json",
-                compiler=f"blood {version}",
-                runs_note="Canterbury corpus, fresh process, level 6",
-                description="Fresh-process level-6 compression on small Canterbury files (2.8 MB total).",
-                summary_note=f"Honest loss: process cold-start overhead weighs on small files; tighter ratio ({zc6_cf_b['ratio']*100:.2f}% vs {zc6_cf_ld['ratio']*100:.2f}%).",
-                caveats=zl_caveats,
-                variants=zl_c6_variants,
-            ),
-            make_entry(
-                id="zlib-comp-l9",
-                suite="zlib",
-                name="zlib (compress L9)",
-                workload="Silesia subset warm zlib level 9 (standard)",
-                category="Compression",
-                tier=TIER_SAFE,
-                blood_label="blood-v012",
-                blood_val=f"{zc9_b['geomean_mibs']:.1f} MiB/s",
-                rival_label="libdeflate (v3)",
-                rival_val=f"{zc9_ld['geomean_mibs']:.1f} MiB/s",
-                metric_kind="throughput",
-                speedup=zc9_b["vs_libdeflate_v3"],
-                outcome="unqualified",
-                direction="faster",
-                verdict_detail=zl_verdict_note,
-                parity=PARITY_NONE,
-                parity_detail="No schema, host, raw samples, or parity digest in zlib.json",
-                receipt=f"{rel_res}/zlib.json",
-                compiler=f"blood {version}",
-                runs_note="Silesia subset (15.5 MB), warm process, level 9",
-                description="Level-9 zlib compression (standard blood-v012 vs libdeflate, matching L1/L6 build).",
-                summary_note=f"Standard release ({zc9_b['vs_libdeflate_v3']:.2f}×, spread {zc9_b['median_spread_pct']:.1f}%); tighter ratio ({zc9_b['ratio']*100:.2f}% vs {zc9_ld['ratio']*100:.2f}%); lto=full ({zc9_full['vs_libdeflate_v3']:.2f}×) listed separately.",
-                caveats=zl_caveats,
-                variants=zl_c9_variants,
-            ),
-            make_entry(
-                id="zlib-comp-l9-full",
-                suite="zlib",
-                name="zlib (compress L9, lto=full)",
-                workload="Silesia subset warm zlib level 9 (full LTO)",
-                category="Compression",
-                tier=TIER_SAFE,
-                blood_label="blood-v012-ltofull",
-                blood_val=f"{zc9_full['geomean_mibs']:.1f} MiB/s",
-                rival_label="libdeflate (v3)",
-                rival_val=f"{zc9_ld['geomean_mibs']:.1f} MiB/s",
-                metric_kind="throughput",
-                speedup=zc9_full["vs_libdeflate_v3"],
-                outcome="unqualified",
-                direction="faster",
-                verdict_detail=zl_verdict_note,
-                parity=PARITY_NONE,
-                parity_detail="No schema, host, raw samples, or parity digest in zlib.json",
-                receipt=f"{rel_res}/zlib.json",
-                compiler=f"blood {version}",
-                runs_note="Silesia subset (15.5 MB), warm process, level 9 (full LTO)",
-                description="Level-9 zlib compression (separate blood-v012-ltofull build vs libdeflate).",
-                summary_note=f"Separate --lto=full row ({zc9_full['vs_libdeflate_v3']:.2f}×, spread {zc9_full['median_spread_pct']:.1f}%); note --lto=full is slower at L6 ({zc6_full['agg_mibs']:.1f} vs {zc6_b['agg_mibs']:.1f} MiB/s agg).",
-                caveats=zl_caveats,
-                variants=zl_c9_variants,
-            ),
-            make_entry(
-                id="zlib-decomp-unproved",
-                suite="zlib",
-                name="zlib (vs rattle-asm-unproved)",
-                workload="Silesia subset warm zlib decompress (safe vs --unproved)",
-                category="Compression",
-                tier=TIER_UNCHECKED,
-                blood_label="blood-v012 (safe)",
-                blood_val=f"{zd_b['geomean_all_mibs']:,.0f} MiB/s",
-                rival_label="rattle-asm-unproved",
-                rival_val=f"{zd_unp['geomean_all_mibs']:,.0f} MiB/s",
-                metric_kind="throughput",
-                speedup=zd_b["geomean_all_mibs"] / zd_unp["geomean_all_mibs"],
-                outcome="unqualified",
-                verdict_detail=zl_verdict_note,
-                parity=PARITY_NONE,
-                parity_detail="No schema, host, raw samples, or parity digest in zlib.json",
-                receipt=f"{rel_res}/zlib.json",
-                compiler=f"blood {version}",
-                runs_note="Silesia corpus, warm process",
-                description="Safe Blood decompress vs rattle-assembly-unproved (tagged Unchecked per METHODOLOGY.md).",
-                summary_note="Blood itself uses 0 unsafe; rival is tagged Unchecked (--unproved assembly).",
-                caveats=zl_caveats,
-                variants=zl_d_variants,
-            ),
-        ]
-        add_both(
-            make_entry(
-                id="zlib",
-                suite="zlib",
-                name="zlib",
-                workload="Silesia subset (15.5 MB) warm decompress (provisional)",
-                category="Compression",
-                tier=TIER_SAFE,
-                headline=True,
-                blood_label="blood-v012",
-                blood_val=f"{zd_b['geomean_all_mibs']:,.0f} MiB/s",
-                rival_label="libdeflate (v3)",
-                rival_val=f"{zd_ld['geomean_all_mibs']:,.0f} MiB/s",
-                metric_kind="throughput",
-                speedup=zd_b["vs_libdeflate_v3"],
-                outcome="unqualified",
-                direction="faster",
-                verdict_detail=zl_verdict_note,
-                parity=PARITY_NONE,
-                parity_detail="Provisional: no bbench.v1 schema, host, raw samples, or parity digest in zlib.json",
-                receipt=f"{rel_res}/zlib.json",
-                compiler=f"blood {version}",
-                runs_note=f"Silesia subset ({zl_silesia_bytes:,} B, ~7% of 212 MB) + Canterbury; no raw samples",
-                description="std.compress.deflate zlib/raw compression and decompression across a Silesia subset (15.5 MB) and Canterbury (0 unsafe in driver; provisional).",
-                summary_note=(
-                    f"Compress L6 {fmt_speedup(zc6_b['vs_libdeflate_v3'])} vs libdeflate ({fmt_speedup(zc6_b['vs_rattle_faster'])} vs rattle-faster); "
-                    f"Canterbury fresh L6 {fmt_speedup(zc6_cf_b['vs_libdeflate_v3'])}; fresh decomp {fmt_speedup(zd_f_b['vs_libdeflate_v3'])}."
-                ),
-                caveats=zl_caveats,
-                variants=zl_d_variants,
-            ),
-            zl_subs,
-        )
-
     # 14. svg-render (alongside pending bob-3d below)
     if (res_dir / "svg-render.json").exists():
         svg = load_json(res_dir / "svg-render.json")
@@ -4900,7 +4331,6 @@ def parse_all(root: pathlib.Path, version: str) -> tuple[list[dict[str, Any]], l
             "lossless": ("Media", TIER_SAFE, "FLAC audio and FFV1 video against libFLAC and FFmpeg. Requires private Blood source."),
             "regex": ("Text / Regex", TIER_SAFE, "Regular expression engine benchmark."),
             "order-book": ("Matching / Finance", TIER_SAFE, "L3 order-book matching engine benchmark vs C++ and Rust."),
-            "ray-tracer": ("Graphics / 3D", TIER_SAFE, "CPU BVH8/beam ray tracer vs Rattle."),
             "zlib": ("Compression", TIER_SAFE, "DEFLATE/zlib compression and decompression benchmark vs libdeflate."),
         }
     )
@@ -5025,8 +4455,6 @@ def parse_all(root: pathlib.Path, version: str) -> tuple[list[dict[str, Any]], l
         rows.insert(a_idx + 1, follower)
 
     _pin_after(workloads, "float-parse", "float-parse-thin")
-    _pin_after(workloads, "zlib-comp-l9", "zlib-comp-l9-full")
-    _pin_after(workloads, "ray-tracer-360p", "ray-tracer-bvh-vs-base")
 
     measured = [h for h in headlines if h["status"] == "measured" and h["speedup"] is not None]
     faster_n = sum(1 for h in measured if h["outcome"] == "faster")
@@ -5615,16 +5043,16 @@ def build_readme(
     pinned = (toolchain_version or meta["version"]).strip()
     if pinned != meta["version"]:
         compiler_pin_line = (
-            f"- **Compiler pin:** [`.blood-version`](.blood-version) (`{pinned}`); "
+            f"- **Compiler pin:** [`workspace.blood`](workspace.blood) (`toolchain: \"{pinned}\"`); "
             f"**displayed receipts:** `results/v{meta['version']}/` "
             f"(pre-launch captures; `v{pinned}` reruns in progress). "
             "`v0.0.19` is the first public `anomalyco/blood` release tarball.\n"
         )
     else:
-        compiler_pin_line = f"- **Compiler pin:** [`.blood-version`](.blood-version) (`{pinned}`).\n"
+        compiler_pin_line = f"- **Compiler pin:** [`workspace.blood`](workspace.blood) (`toolchain: \"{pinned}\"`).\n"
     return (
         "# blood-benchmarks\n\n"
-        "Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Rattle "
+        "Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Zig "
         "across classic language leaderboards, libraries, and CLI tools — including honest losses and noise disclosures.\n\n"
         f"{compiler_pin_line}"
         f"- **Compiler optimization:** {_compiler_opt_note(meta['version'], fmt='md')}\n"
@@ -5645,7 +5073,9 @@ def build_readme(
         "## Layout\n\n"
         "```text\n"
         "blood-benchmarks/\n"
-        "├── .blood-version           # pinned Blood compiler release\n"
+        "├── workspace.blood          # pinned Blood toolchain version and tools/ workspace\n"
+        "├── package.lock             # locked Blood package dependencies for tools/\n"
+        "├── tools/                   # pure-Blood CI checks (Python ratchet, JSON, unsafe/FFI, TOML)\n"
         "├── benches/<name>/          # self-contained benchmark with package.blood + bench.toml\n"
         "├── harness/\n"
         "│   ├── run.sh               # thin wrapper around bbench (--hw --max-load 0.5 --lock --json)\n"
@@ -5658,11 +5088,13 @@ def build_readme(
         "└── METHODOLOGY.md           # fairness rules & submission guide\n"
         "```\n\n"
         "## Quickstart: Verify & Reproduce\n\n"
-        f"> **Toolchain note:** [`.blood-version`](.blood-version) is pinned to `{pinned}` — "
-        f"the [`anomalyco/blood` `v{pinned}`](https://github.com/anomalyco/blood/releases/tag/v{pinned}) public release tarball. "
-        "Step 1 works immediately on any machine with Python 3.11+ and `jq`; Steps 2–3 require the Blood toolchain (and `BLOOD_SRC` for repository-backed suites).\n\n"
-        "### 1. Verify committed receipts, charts, and site (Python 3.11+ and jq)\n\n"
+        f"> **Toolchain note:** [`workspace.blood`](workspace.blood) pins `toolchain: \"{pinned}\"` ("
+        f"the [`anomalyco/blood` `v{pinned}`](https://github.com/anomalyco/blood/releases/tag/v{pinned}) public release tarball). "
+        "The pure-Blood checks and Steps 2-3 require `blood` and `clang` (plus `jq` for `benches/lossless/verify.sh` and `BLOOD_SRC` for repository-backed suites); the remaining `harness/*.py` scripts require Python 3.11+ while they are migrated to Blood.\n\n"
+        "### 1. Verify committed receipts, charts, and site\n\n"
         "```sh\n"
+        "blood run tools.python_files.main\n"
+        "blood run tools.check_repo.main -- all\n"
         "python3 -B harness/gen_charts.py --check\n"
         "python3 -B harness/gen_site.py --check\n"
         "python3 -B harness/validate_receipts.py\n"
@@ -5671,7 +5103,7 @@ def build_readme(
         "### 2. Build and verify a standalone suite (requires `blood` and `clang`)\n\n"
         "```sh\n"
         "cd benches/clbg-kernels/fannkuch-redux\n"
-        "blood --db /tmp/fk.db load . && blood --db /tmp/fk.db build --release fannkuch_redux.main -o /tmp/fk-blood\n"
+        "blood build --release fannkuch_redux.main -o /tmp/fk-blood\n"
         "${CC:-clang} -O3 -march=x86-64-v3 c/main.c -o /tmp/fk-c\n"
         "diff -u <(/tmp/fk-blood 10) <(/tmp/fk-c 10) && echo 'exact parity OK'\n"
         "```\n\n"
@@ -6720,7 +6152,7 @@ def render_html(
         <h1>blood-benchmarks</h1>
       </div>
       <p class="tagline">
-        Reproducible benchmark suite comparing Blood against C, C++, Rust, Go, and Rattle.
+        Reproducible benchmark suite comparing Blood against C, C++, Rust, Go, and Zig.
         Numeric results, verdicts, and host/driver labels are parsed from immutable receipts in <span class="mono">{res_esc}/</span> — including losses, noisy/provisional status, and scope caveats.
         {opt_note_span}
       </p>
@@ -6839,7 +6271,7 @@ def render_html(
   <footer>
     <div>
       Tiers per <a href="../METHODOLOGY.md">METHODOLOGY.md</a>: <strong>Strict 1:1</strong> (same algorithm),
-      <strong>Idiomatic safe</strong> (0 <code>unsafe</code>), <strong>Unchecked</strong> (0 Blood builds use <code>unsafe</code>; rows compare safe Blood vs <code>--unproved</code> rivals).
+      <strong>Idiomatic safe</strong> (0 <code>unsafe</code>), <strong>Unchecked</strong> (0 Blood builds use <code>unsafe</code>; rows compare safe Blood vs unchecked rivals).
       Pinned version <code>{ver_esc}</code> · {host_esc}.
       Compiler note: {opt_note_code}
     </div>
@@ -7196,13 +6628,13 @@ def main() -> int:
         "--version",
         type=str,
         default=None,
-        help="Blood receipts version override (default: .blood-version if results exist, else latest results/vX.Y.Z)",
+        help="Blood receipts version override (default: workspace.blood toolchain if results exist, else latest results/vX.Y.Z)",
     )
     parser.add_argument("--check", action="store_true", help="Exit non-zero if README.md or site/index.html are out of date")
     args = parser.parse_args()
 
     root = args.root.resolve()
-    toolchain_version = (root / ".blood-version").read_text(encoding="utf-8").strip()
+    toolchain_version = read_toolchain_version(root)
     version = (args.version or default_receipts_version(root)).strip()
     headlines, workloads, meta = parse_all(root, version)
     specs = load_chart_specs(root, version)

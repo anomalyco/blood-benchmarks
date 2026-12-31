@@ -1,8 +1,8 @@
 # blood-benchmarks
 
-Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Rattle across classic language leaderboards, libraries, and CLI tools — including honest losses and noise disclosures.
+Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Zig across classic language leaderboards, libraries, and CLI tools — including honest losses and noise disclosures.
 
-- **Compiler pin:** [`.blood-version`](.blood-version) (`0.0.26`); **displayed receipts:** `results/v0.0.17/` (pre-launch captures; `v0.0.26` reruns in progress). `v0.0.19` is the first public `anomalyco/blood` release tarball.
+- **Compiler pin:** [`workspace.blood`](workspace.blood) (`toolchain: "0.0.26"`); **displayed receipts:** `results/v0.0.17/` (pre-launch captures; `v0.0.26` reruns in progress). `v0.0.19` is the first public `anomalyco/blood` release tarball.
 - **Compiler optimization:** As of Blood `v0.0.15` (`#7875`), plain `blood --release` defaults to LLVM `-O3` (matching `rustc --release` / `clang -O3`; `v0.0.13`–`v0.0.14` defaulted to `-O1` via `#4735`), while `blood --release --lto=thin` adds ThinLTO at `-O3`.
 - **Fairness contract:** [METHODOLOGY.md](METHODOLOGY.md).
 - **Interactive showcase:** [`site/index.html`](site/index.html) (dark mode, zero external dependencies).
@@ -22,13 +22,13 @@ Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and R
 
 All 3 charts and every receipt are in the interactive showcase: [`site/index.html`](site/index.html). Charts are regenerated from receipts by `harness/gen_charts.py`.
 
-> **Generated from `results/v0.0.17/`** · Compiler: **`blood 0.0.17 (#e0a1eb2f)`** · Host (from receipts): `AMD EPYC 9554P 64-Core Processor (1/8 vCPU, Linux x86_64)` · Driver: `bbench 0.1.0` · **42 suites** (6 measured, 10 on disk awaiting ingestion, 26 pending without receipt + 5 companion receipts on disk (`clbg-binary-trees-arena.json`, `compile-scale-x64.json`, `film-cli6-aa.json`, `film-cli6.json`, `float-parse.json`)) · **0 `unsafe`** across 113 `.blood` files (3/48 `package.blood` manifests declare non-empty `ffi:`; excludes upstream `std/` `@intrinsic`, `extern service`, and `std.Unsafe` in `anomalyco/blood`).<br>
+> **Generated from `results/v0.0.17/`** · Compiler: **`blood 0.0.17 (#e0a1eb2f)`** · Host (from receipts): `AMD EPYC 9554P 64-Core Processor (1/8 vCPU, Linux x86_64)` · Driver: `bbench 0.1.0` · **41 suites** (6 measured, 10 on disk awaiting ingestion, 25 pending without receipt + 5 companion receipts on disk (`clbg-binary-trees-arena.json`, `compile-scale-x64.json`, `film-cli6-aa.json`, `film-cli6.json`, `float-parse.json`)) · **0 `unsafe`** across 111 `.blood` files (3/47 `package.blood` manifests declare non-empty `ffi:`; excludes upstream `std/` `@intrinsic`, `extern service`, and `std.Unsafe` in `anomalyco/blood`).<br>
 > **Headline verdicts (6 measured):** **1 qualified** (1 faster, 0 slower) · **1 direction-consistent** (1 faster, 0 slower; 1 exploratory (gate gap)) · **2 inconclusive** · **2 unqualified/provisional**.  
 > **Measurement tier (shared VM — exploratory, not bare-metal publishable):** **235/235** met the 4-field config gate (`ABBA/random, ≥10 runs, max_load ≤ 0.5, locked`; 235 raw incl. 0 embedded copies; 0 relaxed; **38/235** with 0 `NOISY` rows) · **Parity:** **233** parity-checked, **2** parity-skipped (`--no-verify` — see `film-cli6.json` (`git-diff-myers`, externally verified over normalized unified hunks)) · **NOISY rows:** **564/887** · **Qualified headline suites:** **1/6** (A/A-gated).  
 > **Compiler optimization:** As of Blood `v0.0.15` (`#7875`), plain `blood --release` defaults to LLVM `-O3` (matching `rustc --release` / `clang -O3`; `v0.0.13`–`v0.0.14` defaulted to `-O1` via `#4735`), while `blood --release --lto=thin` adds ThinLTO at `-O3`. See each suite's site variant label and raw receipt for `--release` (`-O3`) vs `--lto=thin` (`-O3` + ThinLTO) (the summary tables below do not add a separate build-flag column, and most receipts do not record explicit CLI build flags).  
 > **Convention:** `> 1.00×` = Blood faster, `< 1.00×` = Blood slower. Verdicts come from each receipt's `bbench.v1` judge (or paired bootstrap for non-baseline pairs), not a ±5% point-ratio cutoff. Tiers are never mixed. `*` = scope difference vs rival; `†` = synthetic fixture.
 
-### 42-Suite Scoreboard
+### 41-Suite Scoreboard
 
 | Suite | Tier | Headline workload | Blood | Rival | Relative | Verdict | RSS | Bin | Parity | Receipt |
 | :--- | :--- | :--- | ---: | ---: | ---: | :--- | ---: | ---: | :---: | :--- |
@@ -61,7 +61,6 @@ All 3 charts and every receipt are in the interactive showcase: [`site/index.htm
 | [`parquet`](benches/parquet/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`pdf-toolkit`](benches/pdf-toolkit/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`proto`](benches/proto/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
-| [`ray-tracer`](benches/ray-tracer/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`related-post-gen`](benches/related-post-gen/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`smhasher3-hash`](benches/smhasher3-hash/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`svg-render`](benches/svg-render/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
@@ -162,7 +161,9 @@ Parsed directly from [`compile-scale.json`](results/v0.0.17/compile-scale.json) 
 
 ```text
 blood-benchmarks/
-├── .blood-version           # pinned Blood compiler release
+├── workspace.blood          # pinned Blood toolchain version and tools/ workspace
+├── package.lock             # locked Blood package dependencies for tools/
+├── tools/                   # pure-Blood CI checks (Python ratchet, JSON, unsafe/FFI, TOML)
 ├── benches/<name>/          # self-contained benchmark with package.blood + bench.toml
 ├── harness/
 │   ├── run.sh               # thin wrapper around bbench (--hw --max-load 0.5 --lock --json)
@@ -177,11 +178,13 @@ blood-benchmarks/
 
 ## Quickstart: Verify & Reproduce
 
-> **Toolchain note:** [`.blood-version`](.blood-version) is pinned to `0.0.26` — the [`anomalyco/blood` `v0.0.26`](https://github.com/anomalyco/blood/releases/tag/v0.0.26) public release tarball. Step 1 works immediately on any machine with Python 3.11+ and `jq`; Steps 2–3 require the Blood toolchain (and `BLOOD_SRC` for repository-backed suites).
+> **Toolchain note:** [`workspace.blood`](workspace.blood) pins `toolchain: "0.0.26"` (the [`anomalyco/blood` `v0.0.26`](https://github.com/anomalyco/blood/releases/tag/v0.0.26) public release tarball). The pure-Blood checks and Steps 2-3 require `blood` and `clang` (plus `jq` for `benches/lossless/verify.sh` and `BLOOD_SRC` for repository-backed suites); the remaining `harness/*.py` scripts require Python 3.11+ while they are migrated to Blood.
 
-### 1. Verify committed receipts, charts, and site (Python 3.11+ and jq)
+### 1. Verify committed receipts, charts, and site
 
 ```sh
+blood run tools.python_files.main
+blood run tools.check_repo.main -- all
 python3 -B harness/gen_charts.py --check
 python3 -B harness/gen_site.py --check
 python3 -B harness/validate_receipts.py
@@ -192,7 +195,7 @@ bash benches/lossless/verify.sh
 
 ```sh
 cd benches/clbg-kernels/fannkuch-redux
-blood --db /tmp/fk.db load . && blood --db /tmp/fk.db build --release fannkuch_redux.main -o /tmp/fk-blood
+blood build --release fannkuch_redux.main -o /tmp/fk-blood
 ${CC:-clang} -O3 -march=x86-64-v3 c/main.c -o /tmp/fk-c
 diff -u <(/tmp/fk-blood 10) <(/tmp/fk-c 10) && echo 'exact parity OK'
 ```
@@ -210,9 +213,9 @@ python3 harness/gen_charts.py
 python3 harness/gen_site.py
 ```
 
-### Suites requiring `BLOOD_SRC` / external repos (25/42)
+### Suites requiring `BLOOD_SRC` / external repos (25/41)
 
-Of 42 suites, **25** declare `blood_repo_dep = true` or `external_wrapper = true` in `bench.toml` and need a local `anomalyco/blood` checkout (passed via `BLOOD_SRC` or `BLOOD_REPO`; e.g. `benches/json/blood` depends on `bench/jsonbench/` and is staged by `benches/json/run.sh`):
+Of 41 suites, **25** declare `blood_repo_dep = true` or `external_wrapper = true` in `bench.toml` and need a local `anomalyco/blood` checkout (passed via `BLOOD_SRC` or `BLOOD_REPO`; e.g. `benches/json/blood` depends on `bench/jsonbench/` and is staged by `benches/json/run.sh`):
 
 <details><summary>List of suites requiring `BLOOD_SRC` / external repos</summary>
 

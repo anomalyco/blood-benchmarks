@@ -4,57 +4,32 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       suite:
-        description: "Benchmark suite to check (or 'all')"
+        description: "Standalone benchmark suite to check (or 'all')"
         required: true
         default: "all"
         type: choice
         options:
           - all
-          - 1brc
-          - blood-test
           - bob-3d
-          - brotli
-          - bsqlite
-          - bvr41
           - clbg-kernels
-          - cli-suite
-          - compile-scale
           - compile-time
-          - csv
           - float-url
-          - grep
-          - http
-          - http-c10k
-          - image
-          - json
-          - lossless
-          - lz4
-          - markdown
           - ninja
           - order-book
           - parquet
           - pdf-toolkit
-          - proto
-          - ray-tracer
-          - regex
           - related-post-gen
-          - scheduler
           - smhasher3-hash
           - svg-render
           - temporal-mini
-          - toml
           - tree-sitter
-          - wasm
           - wasm-opt
           - wireguard
-          - workflows-10k
-          - yaml
-          - zlib
           - zoekt
-          - zstd
 
 permissions:
   contents: read
@@ -73,7 +48,7 @@ jobs:
   privacy-and-docs:
     name: Privacy, receipts & generated site
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -85,44 +60,33 @@ jobs:
             exit 1
           fi
 
-      - name: Validate JSON receipts
-        run: |
-          python3 - <<'PY'
-          import json, pathlib
-          files = sorted(pathlib.Path("results").rglob("*.json"))
-          assert files, "no JSON receipts found under results/"
-          for path in files:
-              json.loads(path.read_text(encoding="utf-8"))
-          print(f"Validated {len(files)} JSON receipts.")
-          PY
+      - name: Install Blood toolchain
+        uses: ./.github/actions/install-blood
+        with:
+          repo: ${{ env.BLOOD_RELEASE_REPO }}
+          token: ${{ secrets.BLOOD_RELEASE_TOKEN || github.token }}
+          cache-pkgs: 'true'
 
-      - name: Verify zero non-comment unsafe and audit FFI manifests in Blood benchmark sources
+      - name: Check, lint, and test pure-Blood repo tools
         run: |
-          python3 -B - <<'PY'
-          import pathlib, sys
-          sys.path.insert(0, "harness")
-          import gen_site
-          stats = gen_site.scan_blood_sources(pathlib.Path("benches"))
-          bad_unsafe = [f"benches/{s}: {st['unsafe']}" for s, st in sorted(stats.items()) if st["unsafe"] > 0]
-          allowed_ffi = {"order-book", "scheduler"}
-          bad_ffi = [f"benches/{s}: {st['ffi_packages']}" for s, st in sorted(stats.items()) if st["ffi_packages"] and s not in allowed_ffi]
-          if bad_unsafe:
-              print("Unexpected unsafe keyword in benches/:", *bad_unsafe, sep="\n", file=sys.stderr)
-              sys.exit(1)
-          if bad_ffi:
-              print("Unexpected non-empty ffi: declaration in package.blood:", *bad_ffi, sep="\n", file=sys.stderr)
-              sys.exit(1)
-          n_files = sum(st["files"] for st in stats.values())
-          ffi_pkgs = [p for st in stats.values() for p in st["ffi_packages"]]
-          print(f"Verified 0 non-comment unsafe tokens across {n_files} benches/**/*.blood files ({len(ffi_pkgs)} allowlisted ffi: manifests: {ffi_pkgs}).")
-          PY
+          set -euo pipefail
+          blood pkg fetch
+          blood --frozen check
+          blood --frozen lint
+          blood --frozen test
+
+      - name: Enforce no-new-Python ratchet
+        run: blood --frozen run tools.python_files.main
+
+      - name: Validate JSON receipts, zero unsafe, and FFI manifests
+        run: blood --frozen run tools.check_repo.main -- all
 
       - name: Check harness scripts syntax
         run: |
           sh -n harness/run.sh
           sh -n benches/grep/run.sh
           bash benches/lossless/verify.sh
-          python3 -m py_compile harness/gen_site.py harness/gen_charts.py harness/validate_receipts.py benches/grep/run_grep.py
+          python3 -m py_compile harness/gen_site.py harness/gen_charts.py harness/validate_receipts.py benches/grep/run_grep.py benches/http/run_wrk.py
 
       - name: Verify chart specs are up to date
         run: python3 -B harness/gen_charts.py --check
@@ -152,126 +116,82 @@ jobs:
           list-files: json
           filters: |
             toolchain:
-              - '.blood-version'
+              - 'workspace.blood'
               - '.github/workflows/ci.yml'
-            1brc:
-              - 'benches/1brc/**'
-            blood-test:
-              - 'benches/blood-test/**'
-            bob-3d:
-              - 'benches/bob-3d/**'
-            brotli:
-              - 'benches/brotli/**'
-            bsqlite:
-              - 'benches/bsqlite/**'
-            bvr41:
-              - 'benches/bvr41/**'
-            clbg-kernels:
-              - 'benches/clbg-kernels/**'
-            cli-suite:
-              - 'benches/cli-suite/**'
-            compile-scale:
-              - 'benches/compile-scale/**'
-            compile-time:
-              - 'benches/compile-time/**'
-            csv:
-              - 'benches/csv/**'
-            float-url:
-              - 'benches/float-url/**'
-            grep:
-              - 'benches/grep/**'
-            http:
-              - 'benches/http/**'
-            http-c10k:
-              - 'benches/http-c10k/**'
-            image:
-              - 'benches/image/**'
-            json:
-              - 'benches/json/**'
-            lossless:
-              - 'benches/lossless/**'
-            lz4:
-              - 'benches/lz4/**'
-            markdown:
-              - 'benches/markdown/**'
-            ninja:
-              - 'benches/ninja/**'
-            order-book:
-              - 'benches/order-book/**'
-            parquet:
-              - 'benches/parquet/**'
-            pdf-toolkit:
-              - 'benches/pdf-toolkit/**'
-            proto:
-              - 'benches/proto/**'
-            ray-tracer:
-              - 'benches/ray-tracer/**'
-            regex:
-              - 'benches/regex/**'
-            related-post-gen:
-              - 'benches/related-post-gen/**'
-            scheduler:
-              - 'benches/scheduler/**'
-            smhasher3-hash:
-              - 'benches/smhasher3-hash/**'
-            svg-render:
-              - 'benches/svg-render/**'
-            temporal-mini:
-              - 'benches/temporal-mini/**'
-            toml:
-              - 'benches/toml/**'
-            tree-sitter:
-              - 'benches/tree-sitter/**'
-            wasm:
-              - 'benches/wasm/**'
-            wasm-opt:
-              - 'benches/wasm-opt/**'
-            wireguard:
-              - 'benches/wireguard/**'
-            workflows-10k:
-              - 'benches/workflows-10k/**'
-            yaml:
-              - 'benches/yaml/**'
-            zlib:
-              - 'benches/zlib/**'
-            zoekt:
-              - 'benches/zoekt/**'
-            zstd:
-              - 'benches/zstd/**'
+              - '.github/actions/install-blood/action.yml'
+            benches:
+              - 'benches/**'
 
-      - name: Build matrix of suites to check
+      - name: Build matrix of standalone suites to check
         id: matrix
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_SUITE: ${{ inputs.suite || '' }}
           TOOLCHAIN_CHANGED: ${{ steps.filter.outputs.toolchain || 'false' }}
-          FILTER_CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          BENCHES_FILES: ${{ steps.filter.outputs.benches_files || '[]' }}
         run: |
-          python3 - <<'PY'
-          import json, os, pathlib
+          set -euo pipefail
+          # Only suites without blood_repo_dep/external_wrapper can run standalone
+          # blood check/lint/test here; filter the rest out before spawning runners.
+          standalone_list=()
+          skipped_list=()
+          while IFS= read -r suite; do
+            toml="benches/${suite}/bench.toml"
+            if [ -f "$toml" ] && grep -Eq '^[[:space:]]*(blood_repo_dep|external_wrapper)[[:space:]]*=[[:space:]]*true([[:space:]]*(#.*)?)?$' "$toml"; then
+              skipped_list+=("$suite")
+            else
+              standalone_list+=("$suite")
+            fi
+          done < <(find benches -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort)
 
-          all_suites = sorted(p.name for p in pathlib.Path("benches").iterdir() if p.is_dir())
-          event = os.environ["EVENT_NAME"]
-          if event == "workflow_dispatch":
-              choice = os.environ["INPUT_SUITE"]
-              selected = all_suites if choice == "all" else [choice]
-          elif os.environ["TOOLCHAIN_CHANGED"] == "true":
-              selected = all_suites
-          else:
-              changed = set(json.loads(os.environ["FILTER_CHANGES"]))
-              selected = [s for s in all_suites if s in changed]
+          to_json_array() {
+            if [ "$#" -eq 0 ]; then
+              printf '[]'
+            else
+              printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0))'
+            fi
+          }
 
-          out = os.environ["GITHUB_OUTPUT"]
-          with open(out, "a", encoding="utf-8") as fh:
-              fh.write(f"suites={json.dumps(selected)}\n")
-              fh.write(f"has_suites={'true' if selected else 'false'}\n")
-          print(f"Selected {len(selected)} suite(s): {selected}")
-          PY
+          standalone_json="$(to_json_array "${standalone_list[@]}")"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_SUITE" != "all" ] && [ ! -d "benches/${INPUT_SUITE}" ]; then
+            echo "::error::Unknown benchmark suite: ${INPUT_SUITE}"
+            exit 1
+          fi
+
+          selected="$(jq -nc \
+            --argjson standalone "$standalone_json" \
+            --arg event "$EVENT_NAME" \
+            --arg choice "$INPUT_SUITE" \
+            --arg tc "$TOOLCHAIN_CHANGED" \
+            --argjson files "$BENCHES_FILES" \
+            'if $event == "workflow_dispatch" then
+               if $choice == "all" then $standalone
+               else [$standalone[] | select(. == $choice)]
+               end
+             elif $tc == "true" then
+               $standalone
+             else
+               ($files
+                 | map(select(test("\\.md$"; "i") | not) | split("/") | select(length >= 3) | .[1])
+                 | unique) as $changed
+               | [$standalone[] | select(. as $s | $changed | index($s) != null)]
+             end')"
+          count="$(jq -r 'length' <<<"$selected")"
+          has_suites="false"
+          if [ "$count" -gt 0 ]; then
+            has_suites="true"
+          fi
+          {
+            printf 'suites=%s\n' "$selected"
+            printf 'has_suites=%s\n' "$has_suites"
+          } >> "$GITHUB_OUTPUT"
+          echo "Standalone suites: ${#standalone_list[@]} (excluded ${#skipped_list[@]} blood_repo_dep/external_wrapper: ${skipped_list[*]})"
+          echo "Selected ${count} suite(s): ${selected}"
 
   bench:
     name: Check ${{ matrix.suite }}
     needs: changes
-    if: needs.changes.outputs.has_suites == 'true'
+    if: needs.changes.outputs.has_suites == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -281,54 +201,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Read pinned Blood version
-        id: version
-        run: |
-          ver="$(tr -d '[:space:]' < .blood-version)"
-          echo "version=${ver}" >> "$GITHUB_OUTPUT"
-
-      - name: Ensure Clang 16+ is available
-        run: |
-          if ! command -v clang >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y clang
-          fi
-          clang --version | head -n 1
-
-      - name: Cache Blood toolchain
-        id: cache-blood
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Install Blood toolchain
+        uses: ./.github/actions/install-blood
         with:
-          path: ~/.local/blood-${{ steps.version.outputs.version }}
-          key: blood-linux-x86_64-${{ steps.version.outputs.version }}
-
-      - name: Install Blood ${{ steps.version.outputs.version }}
-        if: steps.cache-blood.outputs.cache-hit != 'true'
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          GH_TOKEN: ${{ secrets.BLOOD_RELEASE_TOKEN || github.token }}
-        run: |
-          set -euo pipefail
-          dest="$HOME/.local/blood-${VERSION}"
-          mkdir -p "$dest"
-          tmp="$(mktemp -d "${RUNNER_TEMP}/blood-dl.XXXXXX")"
-          archive="blood-${VERSION}-linux-x86_64.tar.gz"
-          gh release download "v${VERSION}" \
-            -R "$BLOOD_RELEASE_REPO" \
-            -p "$archive" \
-            -p "SHA256SUMS.txt" \
-            -D "$tmp"
-          (cd "$tmp" && grep -E "  (\./)?${archive}$" SHA256SUMS.txt | sha256sum -c -)
-          tar -xzf "${tmp}/${archive}" -C "$dest"
-          chmod +x "${dest}/blood"
-
-      - name: Add Blood to PATH
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          dest="$HOME/.local/blood-${VERSION}"
-          echo "$dest" >> "$GITHUB_PATH"
-          "${dest}/blood" --version
+          repo: ${{ env.BLOOD_RELEASE_REPO }}
+          token: ${{ secrets.BLOOD_RELEASE_TOKEN || github.token }}
 
       - name: Run blood check, lint, and test for ${{ matrix.suite }}
         env:
@@ -337,48 +214,34 @@ jobs:
           set -euo pipefail
           suite_dir="benches/${SUITE}"
 
-          if [ -f "${suite_dir}/bench.toml" ] && grep -Eq '^[[:space:]]*(blood_repo_dep|external_wrapper)[[:space:]]*=[[:space:]]*true' "${suite_dir}/bench.toml"; then
-            echo "    (suite ${SUITE} is an external wrapper or depends on the main blood repository; skipping standalone blood check/lint/test)"
-            exit 0
-          fi
-
           run_pkg() {
             local dir="$1"
-            local label="$2"
-            local db="${RUNNER_TEMP}/db-${SUITE}-${label}"
-            rm -rf "$db"
             echo "==> [${SUITE}] ${dir}"
             (
               cd "$dir"
-              blood --db "$db" load .
-              blood --db "$db" check
-              blood --db "$db" lint
+              blood check
+              blood lint
               if grep -rEq '^[[:space:]]*test[[:space:]]+"' --include='*.blood' .; then
-                blood --db "$db" test
+                blood test
               else
                 echo "    (no unit test blocks in ${dir}; skipping blood test)"
               fi
             )
-            rm -rf "$db"
           }
 
           if [ -f "${suite_dir}/workspace.blood" ]; then
-            db="${RUNNER_TEMP}/db-${SUITE}-ws"
-            rm -rf "$db"
             echo "==> [${SUITE}] workspace ${suite_dir}"
             (
               cd "$suite_dir"
-              blood --db "$db" load .
-              blood --db "$db" check
-              blood --db "$db" lint
+              blood check
+              blood lint
               mapfile -t test_files < <(grep -rlE '^[[:space:]]*test[[:space:]]+"' --include='*.blood' . | sort)
               if [ "${#test_files[@]}" -gt 0 ]; then
-                blood --db "$db" test "${test_files[@]}"
+                blood test "${test_files[@]}"
               else
                 echo "    (no unit test blocks in workspace; skipping blood test)"
               fi
             )
-            rm -rf "$db"
             exit 0
           fi
 
@@ -388,24 +251,7 @@ jobs:
             exit 1
           fi
 
-          idx=0
           for manifest in "${manifests[@]}"; do
             pkg_dir="$(dirname "$manifest")"
-            # If a package contains alternate standalone entry files declaring the
-            # same namespace (e.g. ray-tracer main.blood + main_bvh.blood), stage
-            # each independently so both are checked and linted cleanly.
-            if [ -f "${pkg_dir}/main.blood" ] && [ -f "${pkg_dir}/main_bvh.blood" ]; then
-              for entry in main.blood main_bvh.blood; do
-                stage="${RUNNER_TEMP}/stage-${SUITE}-${idx}-${entry%.blood}"
-                rm -rf "$stage"
-                mkdir -p "$stage"
-                cp "${pkg_dir}/package.blood" "$stage/"
-                cp "${pkg_dir}/${entry}" "${stage}/main.blood"
-                run_pkg "$stage" "${idx}-${entry%.blood}"
-                rm -rf "$stage"
-              done
-            else
-              run_pkg "$pkg_dir" "$idx"
-            fi
-            idx=$((idx + 1))
+            run_pkg "$pkg_dir"
           done

@@ -1,0 +1,6 @@
+/// Pure-Blood repository checks and helper tools for blood-benchmarks.
+Package {
+    name: "tools"
+    src: "."
+    deps: [Dep { name: "toml", source: .Blood }]
+}
