@@ -38,7 +38,6 @@ on:
           - parquet
           - pdf-toolkit
           - proto
-          - ray-tracer
           - regex
           - related-post-gen
           - scheduler
@@ -204,8 +203,6 @@ jobs:
               - 'benches/pdf-toolkit/**'
             proto:
               - 'benches/proto/**'
-            ray-tracer:
-              - 'benches/ray-tracer/**'
             regex:
               - 'benches/regex/**'
             related-post-gen:
@@ -391,21 +388,6 @@ jobs:
           idx=0
           for manifest in "${manifests[@]}"; do
             pkg_dir="$(dirname "$manifest")"
-            # If a package contains alternate standalone entry files declaring the
-            # same namespace (e.g. ray-tracer main.blood + main_bvh.blood), stage
-            # each independently so both are checked and linted cleanly.
-            if [ -f "${pkg_dir}/main.blood" ] && [ -f "${pkg_dir}/main_bvh.blood" ]; then
-              for entry in main.blood main_bvh.blood; do
-                stage="${RUNNER_TEMP}/stage-${SUITE}-${idx}-${entry%.blood}"
-                rm -rf "$stage"
-                mkdir -p "$stage"
-                cp "${pkg_dir}/package.blood" "$stage/"
-                cp "${pkg_dir}/${entry}" "${stage}/main.blood"
-                run_pkg "$stage" "${idx}-${entry%.blood}"
-                rm -rf "$stage"
-              done
-            else
-              run_pkg "$pkg_dir" "$idx"
-            fi
+            run_pkg "$pkg_dir" "$idx"
             idx=$((idx + 1))
           done
