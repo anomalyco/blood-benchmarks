@@ -47,7 +47,7 @@ def _normalize_version(raw: str) -> str | None:
 
 
 def resolve_blood_version(cli_version: str | None = None) -> str | None:
-    """Resolve Blood version for labels: CLI, BLOOD_VERSION, $BLOOD --version, then .blood-version."""
+    """Resolve Blood version for labels: CLI, BLOOD_VERSION, $BLOOD --version, then workspace.blood."""
     for raw in (cli_version, os.environ.get("BLOOD_VERSION")):
         if raw:
             ver = _normalize_version(raw)
@@ -76,7 +76,9 @@ def resolve_blood_version(cli_version: str | None = None) -> str | None:
     parents = pathlib.Path(__file__).resolve().parents
     if len(parents) > 2:
         try:
-            ver = _normalize_version((parents[2] / ".blood-version").read_text(encoding="utf-8"))
+            ws_text = (parents[2] / "workspace.blood").read_text(encoding="utf-8")
+            m = re.search(r'^\s*toolchain:\s*"([^"]+)"\s*$', ws_text, re.MULTILINE)
+            ver = _normalize_version(m.group(1)) if m else None
             if ver:
                 return ver
         except OSError:
@@ -269,7 +271,7 @@ def main() -> None:
     ap.add_argument(
         "--blood-version",
         default=None,
-        help="Blood version for server labels (default: $BLOOD_VERSION, $BLOOD --version, .blood-version)",
+        help="Blood version for server labels (default: $BLOOD_VERSION, $BLOOD --version, workspace.blood)",
     )
     args = ap.parse_args()
 

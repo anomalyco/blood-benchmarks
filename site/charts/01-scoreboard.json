@@ -10,7 +10,7 @@
     {
       "label": "Measured suites",
       "value": "6",
-      "detail": "41 measured · 10 on disk · 26 pending"
+      "detail": "41 measured · 10 on disk · 25 pending"
     },
     {
       "label": "Qualified / Dir-cons.",
@@ -27,7 +27,7 @@
     {
       "label": "Unsafe blocks",
       "value": "0",
-      "detail": "across 113 .blood files"
+      "detail": "across 111 .blood files"
     }
   ],
   "panels": [

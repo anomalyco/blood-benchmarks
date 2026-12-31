@@ -166,13 +166,13 @@ def main() -> int:
     ap.add_argument(
         "--version",
         default=None,
-        help="Blood receipts version override (default: .blood-version if results exist, else latest results/vX.Y.Z)",
+        help="Blood receipts version override (default: workspace.blood toolchain if results exist, else latest results/vX.Y.Z)",
     )
     args = ap.parse_args()
 
     root = args.root.resolve()
-    ver_file = root / ".blood-version"
-    pinned_version = ver_file.read_text(encoding="utf-8").strip() if ver_file.exists() else (args.version or "").strip()
+    ver_file = root / "workspace.blood"
+    pinned_version = gen_site.read_toolchain_version(root) if ver_file.exists() else (args.version or "").strip()
     default_version = gen_site.default_receipts_version(root) if ver_file.exists() else pinned_version
     version = (args.version or default_version).strip()
     res_root = root / "results"
@@ -366,9 +366,10 @@ def main() -> int:
     ci_path = root / ".github" / "workflows" / "ci.yml"
     if ci_path.exists():
         ci_text = ci_path.read_text(encoding="utf-8")
-        for sdir in sorted(p.name for p in (root / "benches").iterdir() if p.is_dir()):
-            if f"'benches/{sdir}/**'" not in ci_text and f'"benches/{sdir}/**"' not in ci_text:
-                warnings.append(f"CI paths-filter omits benches/{sdir}/**")
+        if "'benches/**'" not in ci_text and '"benches/**"' not in ci_text:
+            for sdir in sorted(p.name for p in (root / "benches").iterdir() if p.is_dir()):
+                if f"'benches/{sdir}/**'" not in ci_text and f'"benches/{sdir}/**"' not in ci_text:
+                    warnings.append(f"CI paths-filter omits benches/{sdir}/**")
 
     # Check gen_site.py has zero hardcoded `parity="PASS"` literals.
     gs_text = (HERE / "gen_site.py").read_text(encoding="utf-8")

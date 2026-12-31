@@ -173,8 +173,6 @@ def tone_for(h: dict[str, Any]) -> str:
 def score_note(h: dict[str, Any], n_sub: int) -> str:
     rival = h["rival_label"]
     oc = h["outcome"]
-    if h["suite"] == "ray-tracer":
-        return f"vs {rival} · cross-session chained · provisional"
     if h["metric_kind"] == "geomean" and ("(" in h["blood_val"] or not re.search(r"\d\s*(ms|/s)", h["blood_val"])):
         base_note = f"vs {rival} · geomean of {n_sub} workloads"
     else:
@@ -1296,7 +1294,7 @@ def main() -> int:
     ap.add_argument(
         "--version",
         default=None,
-        help="Blood receipts version override (default: .blood-version if results exist, else latest results/vX.Y.Z)",
+        help="Blood receipts version override (default: workspace.blood toolchain if results exist, else latest results/vX.Y.Z)",
     )
     ap.add_argument("--chart", default=None, help="Path to the `chart` CLI (else $CHART_BIN, else `chart` on PATH)")
     ap.add_argument("--render", action="store_true", help="Render PNGs (implied by --chart or $CHART_BIN)")

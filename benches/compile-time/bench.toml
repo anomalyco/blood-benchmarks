@@ -13,8 +13,7 @@ description = "Self-contained cross-language compile-time, incremental edit, pea
 [scope]
 role = "per-release cross-language source of truth"
 companion = "anomalyco/blood:bench/compiler-perf (fast Blood-vs-Blood per-PR regression ratchet)"
-optional_omitted_rivals = ["silk", "rattle"]
-notes = "Optional silk and rattle rivals are intentionally omitted so this suite depends only on standard publicly available toolchains (blood, rustc/cargo, clang, go)."
+notes = "Uses standard publicly available toolchains (blood, rustc/cargo, clang, go)."
 
 [rivals.rustc]
 language = "rust"
