@@ -32,7 +32,7 @@ Every 200 response emits RFC 9110 `Date`, `Server`, `Content-Type`, and `Content
 | `go-nethttp/` | Go stdlib `net/http` + `ServeMux` rival (`serve`, `parse`) |
 | `go-fasthttp/` | Pinned `fasthttp v1.83.0` + `fasthttp/router v1.5.4` rival (`serve`, `parse`) |
 | `c-pico/main.c` | Minimal `epoll` + `SO_REUSEPORT` server & parser driver over upstream `h2o/picohttpparser` (`066d2b1e9ab820703db0837a7255d92d30f0c9f5`, fetched & SHA-256-checked by `run.sh`) |
-| `gen_corpus.py` | Deterministic generator for the 1,000-request `parse` corpus (`98,783` B, SHA-256 `d8ff37aec04fe954bdba9c8c7f75fdde5ccfe820de9f06e5c2ea43079232d500`) |
+| `../../tools/gen_http_corpus.blood` | Deterministic generator for the 1,000-request `parse` corpus (`98,783` B, SHA-256 `d8ff37aec04fe954bdba9c8c7f75fdde5ccfe820de9f06e5c2ea43079232d500`) |
 | `pipeline16.lua` | `wrk` Lua script for HTTP/1.1 pipelining depth 16 |
 | `run_wrk.py` | Parity-verifying ABBA-interleaved `wrk` runner with `taskset` pinning and `VmHWM` capture |
 | `run.sh` | End-to-end build, ISA/scrub audit, `bbench` parse+route, and `wrk` loopback script |

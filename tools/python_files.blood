@@ -9,26 +9,21 @@ namespace tools.python_files
 
 /// Legacy Python files still awaiting migration to Blood. Keep sorted; remove entries as files are
 /// deleted (stale entries fail the gate).
-priv const ALLOWED_FILES: [str; 27] = [
+priv const ALLOWED_FILES: [str; 22] = [
     "benches/compile-scale/gen_matrix.py",
     "benches/compile-scale/run_matrix.py",
     "benches/compile-time/run.py",
     "benches/float-url/data/gen.py",
     "benches/grep/run_grep.py",
     "benches/http-c10k/harness.py",
-    "benches/http/gen_corpus.py",
     "benches/http/run_wrk.py",
     "benches/markdown/data/verify.py",
-    "benches/ninja/gen_workload.py",
     "benches/pdf-toolkit/data/gen_pdfs.py",
     "benches/pdf-toolkit/data/verify.py",
-    "benches/related-post-gen/verify.py",
-    "benches/svg-render/data/gen.py",
     "benches/svg-render/data/verify_parity.py",
     "benches/toml/gen_corpus.py",
     "benches/tree-sitter/data/build_corpus.py",
     "benches/tree-sitter/data/extract_tables.py",
-    "benches/tree-sitter/data/gen_json.py",
     "benches/tree-sitter/data/verify.py",
     "benches/wasm-opt/data/gen.py",
     "benches/wasm-opt/data/gen_c.py",

@@ -1,0 +1,248 @@
+/// Deterministic generator for realistic Ninja build workloads (`benches/ninja`).
+///
+/// Modes:
+///   - `50k`: 50,000-edge manifest (parse + `-t targets all` / `-n` benchmark)
+///   - `2k`:  2,000-edge live tree (warm no-op `stat` + incremental benchmark)
+///   - `200`: 200-edge live tree (incremental build parity test)
+///
+/// Uses only `std`, so `blood run tools/gen_ninja_workload.blood -- <50k|2k|200> <out_dir>` works
+/// standalone.
+namespace tools.gen_ninja_workload
+
+priv fn pad_zero(n: u64, width: u64) -> str {
+    let s = "$n"
+    if s.len() >= width { return s }
+    let out = ""
+    for _ in 0..(width - s.len()) { out.push("0") }
+    out.push(s)
+    out
+}
+
+priv fn push_wrapped_edge(mut out: str, target: str, rule: str, items: [str], start: u64, count: u64) {
+    if count <= 8 {
+        out.push("build $target: $rule ")
+        for k in 0..count {
+            if k > 0 { out.push(" ") }
+            out.push(items[start + k])
+        }
+        out.push("\n")
+        return
+    }
+    out.push("build $target: $rule $$\n")
+    let k: u64 = 0
+    while k < count {
+        let end = if k + 8 < count { k + 8 } else { count }
+        out.push("    ")
+        for j in k..end {
+            if j > k { out.push(" ") }
+            out.push(items[start + j])
+        }
+        if k + 8 < count {
+            out.push(" $$\n")
+        } else {
+            out.push("\n")
+        }
+        k += 8
+    }
+}
+
+priv fn common_rules(real_cmds: bool) -> str {
+    if real_cmds {
+        let s = "# Generated common rules (live tree)\n"
+        s.push("builddir = build\n")
+        s.push("srcdir = src\n")
+        s.push("cflags = -O2 -Wall -Wextra -I$$srcdir/common\n")
+        s.push("defines = -DBUILD_MODE=1\n\n")
+        s.push("pool link_pool\n  depth = 4\n\n")
+        s.push("rule gen_hdr\n  command = cp $$in $$out\n  description = GEN $$out\n\n")
+        s.push("rule cc\n  command = cp $$in $$out\n  description = CC $$out\n\n")
+        s.push("rule ar\n  command = cat $$in > $$out\n  description = AR $$out\n\n")
+        s.push("rule link\n  command = cat $$in > $$out\n  description = LINK $$out\n  pool = link_pool\n")
+        return s
+    }
+    let s = "# Generated common rules (parse benchmark)\n"
+    s.push("ninja_required_version = 1.5\n")
+    s.push("builddir = build\n")
+    s.push("srcdir = src\n")
+    s.push("cc = clang\n")
+    s.push("cxx = clang++\n")
+    s.push("ar = ar\n")
+    s.push("common_inc = -I$$srcdir/common -I$${builddir}/gen\n")
+    s.push("cflags = -O3 -march=x86-64-v3 -Wall -Wextra -std=c11 $$\n")
+    s.push("    $$common_inc -fvisibility=hidden\n")
+    s.push("cxxflags = -O3 -march=x86-64-v3 -Wall -Wextra -std=c++17 $$\n")
+    s.push("    $$common_inc -fno-exceptions -fno-rtti\n")
+    s.push("ldflags = -O3 -march=x86-64-v3 -pthread\n")
+    s.push("defines = -DBENCH_VERSION=1 -DNDEBUG\n\n")
+    s.push("pool link_pool\n  depth = 4\n\n")
+    s.push("rule gen_hdr\n  command = sed -e 's/@VER@/1/' $$in > $$out\n  description = GEN $$out\n\n")
+    s.push("rule cc\n  command = $$cc $$cflags $$defines -MMD -MF $$out.d -c $$in -o $$out\n  description = CC $$out\n\n")
+    s.push("rule cxx\n  command = $$cxx $$cxxflags $$defines -MMD -MF $$out.d -c $$in -o $$out\n  description = CXX $$out\n\n")
+    s.push("rule ar\n  command = rm -f $$out && $$ar rcs $$out $$in\n  description = AR $$out\n\n")
+    s.push("rule link\n  command = $$cxx $$ldflags $$in -o $$out\n  description = LINK $$out\n  pool = link_pool\n")
+    s
+}
+
+/// Configuration for a generated Ninja workload tree.
+@derive(Copy)
+pub struct Spec {
+    pub n_cc: u64
+    pub n_ar: u64
+    pub n_link: u64
+    pub n_extra: u64
+    pub n_mods: u64
+    pub real_cmds: bool
+    pub create_sources: bool
+}
+
+/// Writes `common.ninja`, `sub/extra.ninja`, `build.ninja`, and (when `spec.create_sources` is
+/// true) stub C/header files under `out_dir`.
+pub fn gen_tree(out_dir: str, spec: Spec) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let sub_dir = std.path.join(out_dir, "sub")
+    std.sys.Fs.make_dir_all(sub_dir)?
+    std.sys.write_text(std.path.join(out_dir, "common.ninja"), common_rules(spec.real_cmds))?
+
+    let extra = "# Scoped subninja module\ndefines = -DEXTRA_MODULE=1 -DNDEBUG\nsub_dir = sub\n\n"
+    let extra_objs: Vec<str> = []
+    for i in 0..spec.n_extra {
+        let id = pad_zero(i, 2)
+        let src = "$$sub_dir/extra_$id.c"
+        let obj = "$$builddir/obj/sub/extra_$id.o"
+        extra.push("build $obj: cc $src | $$srcdir/common/defs.h || $$builddir/gen/config.h\n")
+        extra_objs.push(obj)
+        if spec.create_sources {
+            std.sys.write_text(std.path.join(sub_dir, "extra_$id.c"), "int extra_$i(void) { return $i; }\n")?
+        }
+    }
+    std.sys.write_text(std.path.join(sub_dir, "extra.ninja"), extra)?
+
+    if spec.create_sources {
+        let src_dir = std.path.join(out_dir, "src")
+        let common_dir = std.path.join(src_dir, "common")
+        std.sys.Fs.make_dir_all(common_dir)?
+        std.sys.write_text(std.path.join(src_dir, "config.h.in"), "#define CONFIG_VER 1\n")?
+        std.sys.write_text(std.path.join(common_dir, "defs.h"), "#define COMMON_OK 1\n")?
+        for m in 0..spec.n_mods {
+            let mod_dir = std.path.join(src_dir, "mod_${pad_zero(m, 3)}")
+            std.sys.Fs.make_dir_all(mod_dir)?
+            std.sys.write_text(std.path.join(mod_dir, "mod.h"), "#define MOD_$m $m\n")?
+        }
+    }
+
+    let build = "# Generated top-level build.ninja\ninclude common.ninja\n\nbuild $$builddir/gen/config.h: gen_hdr $$srcdir/config.h.in\n\n"
+    let objs: Vec<str> = []
+    for i in 0..spec.n_cc {
+        let m = i % spec.n_mods
+        let fidx = i / spec.n_mods
+        let is_cxx = !spec.real_cmds && (i % 5 == 0)
+        let ext = if is_cxx { "cc" } else { "c" }
+        let rule = if is_cxx { "cxx" } else { "cc" }
+        let ms = pad_zero(m, 3)
+        let fs = pad_zero(fidx, 4)
+        let src = "$$srcdir/mod_$ms/unit_$fs.$ext"
+        let obj = "$$builddir/obj/mod_$ms/unit_$fs.o"
+        build.push("build $obj: $rule $src | $$srcdir/mod_$ms/mod.h $$srcdir/common/defs.h || $$builddir/gen/config.h\n")
+        if i % 5 == 0 {
+            build.push("  defines = -DMOD_ID=$m -DUNIT_ID=$i\n")
+        }
+        objs.push(obj)
+        if spec.create_sources {
+            let unit_path = std.path.join(out_dir, "src/mod_$ms/unit_$fs.$ext")
+            std.sys.write_text(unit_path, "int unit_$i(void) { return $i; }\n")?
+        }
+    }
+
+    build.push("\n")
+    let libs: Vec<str> = []
+    let base = objs.len() / spec.n_ar
+    let rem = objs.len() % spec.n_ar
+    let pos: u64 = 0
+    for a in 0..spec.n_ar {
+        let cnt = base + (if a < rem { 1 } else { 0 })
+        let lib = "$$builddir/lib/libmod_${pad_zero(a, 3)}.a"
+        push_wrapped_edge(mut build, lib, "ar", objs, pos, cnt)
+        libs.push(lib)
+        pos += cnt
+    }
+
+    build.push("\n")
+    let bins: Vec<str> = []
+    let lbase = libs.len() / spec.n_link
+    let lrem = libs.len() % spec.n_link
+    let lpos: u64 = 0
+    for b in 0..spec.n_link {
+        let cnt = lbase + (if b < lrem { 1 } else { 0 })
+        let exe = "$$builddir/bin/app_${pad_zero(b, 2)}"
+        push_wrapped_edge(mut build, exe, "link", libs, lpos, cnt)
+        bins.push(exe)
+        lpos += cnt
+    }
+
+    build.push("\nsubninja sub/extra.ninja\n\nbuild all: phony ")
+    let first = true
+    for b in bins {
+        if !first { build.push(" ") }
+        first = false
+        build.push(b)
+    }
+    for e in extra_objs {
+        if !first { build.push(" ") }
+        first = false
+        build.push(e)
+    }
+    build.push("\ndefault all\n")
+    std.sys.write_text(std.path.join(out_dir, "build.ninja"), build)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args = std.os.args()
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: gen_ninja_workload <50k|2k|200> <out_dir>")
+            return 2u8
+        }
+        let spec = match args[0] {
+            // 1 + 49490 + 490 + 8 + 10 + 1 = 50,000
+            "50k" => Spec { n_cc: 49490, n_ar: 490, n_link: 8, n_extra: 10, n_mods: 100, real_cmds: false, create_sources: false },
+            // 1 + 1900 + 85 + 3 + 10 + 1 = 2,000
+            "2k" => Spec { n_cc: 1900, n_ar: 85, n_link: 3, n_extra: 10, n_mods: 20, real_cmds: true, create_sources: true },
+            // 1 + 180 + 12 + 2 + 4 + 1 = 200
+            "200" => Spec { n_cc: 180, n_ar: 12, n_link: 2, n_extra: 4, n_mods: 6, real_cmds: true, create_sources: true },
+            _ => {
+                std.sys.Stdio.eprintln("unknown mode: ${args[0]}")
+                return 2u8
+            }
+        }
+        try {
+            gen_tree(args[1], spec)?
+            0u8
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("gen_ninja_workload: cannot write $path ($kind)")
+                1u8
+            }
+        }
+    }
+}
+
+test "gen_ninja_workload: 200-edge tree writes 200 build edges and sources" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("bb-ninja-gen")?
+        let root = tmp.path()
+        defer { tmp.close() ?? () }
+        let spec = Spec { n_cc: 180, n_ar: 12, n_link: 2, n_extra: 4, n_mods: 6, real_cmds: true, create_sources: true }
+        gen_tree(root, spec)?
+        let main_txt = std.sys.Fs.read_text("$root/build.ninja")?
+        let extra_txt = std.sys.Fs.read_text("$root/sub/extra.ninja")?
+        let edges: u64 = 0
+        for line in main_txt.lines() {
+            if line.starts_with("build ") { edges += 1 }
+        }
+        for line in extra_txt.lines() {
+            if line.starts_with("build ") { edges += 1 }
+        }
+        assert edges == 200
+        assert std.sys.Fs.exists("$root/src/mod_000/unit_0000.c")?
+        assert std.sys.Fs.exists("$root/sub/extra_03.c")?
+    }
+}

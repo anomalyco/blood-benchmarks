@@ -1,0 +1,175 @@
+/// Deterministic ~1 MiB JSON fixture generator for `benches/tree-sitter`.
+///
+/// Writes the JSON fixture to `OUT_PATH` (default `bench_1mb.json`) with target size `TARGET_BYTES`
+/// (default `1048576`) and prints the middle and end 1-byte edit offsets. Uses only `std`, so
+/// `blood run tools/gen_ts_json.blood -- [OUT_PATH] [TARGET_BYTES]` works standalone.
+namespace tools.gen_ts_json
+
+priv const TAGS_POOL: [str; 10] = [
+    "parser", "compiler", "systems", "incremental", "syntax-tree",
+    "benchmark", "unicode-\u{00e9}", "fast-path", "zero-copy", "lr1",
+]
+
+priv const LANGS: [str; 6] = ["Blood", "C", "Rust", "Zig", "Go", "OCaml"]
+
+priv fn pad_zero(n: u64, width: u64) -> str {
+    let s = "$n"
+    if s.len() >= width { return s }
+    let out = ""
+    for _ in 0..(width - s.len()) { out.push("0") }
+    out.push(s)
+    out
+}
+
+/// Formats `whole` and `frac` (already zero-padded ASCII digits) with trailing zeros stripped,
+/// keeping at least one fractional digit to match Python's `json.dumps` float formatting.
+priv fn fmt_trimmed_dec(whole: u64, frac: str) -> str {
+    let end = frac.len()
+    while end > 1 && frac.byte(end - 1) == '0' { end -= 1 }
+    let tail = frac[0..end].clone()
+    "$whole.$tail"
+}
+
+/// Exact decimal formatting of `round(num / 37.0, 4)` for `num < 1000` (37 is odd, so no ties).
+priv fn fmt_ratio(num: u64) -> str {
+    let scaled = num * 10000
+    let q = scaled / 37
+    let r = scaled % 37
+    let rounded = if r * 2 > 37 { q + 1 } else { q }
+    fmt_trimmed_dec(rounded / 10000, pad_zero(rounded % 10000, 4))
+}
+
+/// Exact decimal formatting of `float(f"{d}.{f:02d}e{exp - 2}")` for `d in 1..=9`, `f in 0..99`,
+/// `exp in 0..=4`.
+priv fn fmt_score(i: u64) -> str {
+    let d = (i % 9) + 1
+    let f = (i * 3) % 99
+    let m = d * 100 + f
+    match i % 5 {
+        0 => fmt_trimmed_dec(0, "0$m"),
+        1 => fmt_trimmed_dec(0, "$m"),
+        2 => fmt_trimmed_dec(d, pad_zero(f, 2)),
+        3 => "${m / 10}.${m % 10}",
+        _ => "$m.0",
+    }
+}
+
+/// Generates the deterministic JSON fixture string up to `target_bytes`.
+pub fn generate(target_bytes: u64) -> str {
+    let items: Vec<str> = []
+    let i: u64 = 0
+    let approx: u64 = 64
+    while approx < target_bytes {
+        let id = 100000 + i
+        let name = pad_zero(i, 5)
+        let active = if i % 3 != 0 { "true" } else { "false" }
+        let archived = if i % 17 == 0 { "true" } else { "false" }
+        let parent = if i % 5 != 0 { "null" } else { "${100000 + (i / 5)}" }
+        let lang = LANGS[i % LANGS.len()]
+        let stars = (i * 37 + 12345) % 99999
+        let ratio = fmt_ratio((i * 13) % 1000)
+        let delta_mag = (i * 7) % 500
+        let delta = if delta_mag == 0 { "0" } else { "-$delta_mag" }
+        let t0 = TAGS_POOL[i % TAGS_POOL.len()]
+        let t1 = TAGS_POOL[(i + 1) % TAGS_POOL.len()]
+        let t2 = TAGS_POOL[(i + 2) % TAGS_POOL.len()]
+        let owner = pad_zero(i % 41, 2)
+        let score = fmt_score(i)
+        let s = "{\"id\": $id, \"name\": \"repo-entry-$name\", \"active\": $active, \"archived\": $archived, \"parent\": $parent, \"language\": \"$lang\", \"stars\": $stars, \"ratio\": $ratio, \"delta\": $delta, \"tags\": [\"$t0\", \"$t1\", \"$t2\"], \"meta\": {\"owner\": \"org-$owner\", \"summary\": \"Line one for item $i.\\nQuoted \\\"label\\\" and path a\\\\b\\\\c.\", \"score\": $score}}"
+        approx += s.len() + 4
+        items.push(s)
+        i += 1
+    }
+    let body = "{\n  \"version\": 1,\n  \"count\": ${items.len()},\n  \"items\": [\n    "
+    for idx in 0..items.len() {
+        if idx > 0 { body.push(",\n    ") }
+        body.push(items[idx])
+    }
+    body.push("\n  ]\n}\n")
+    body
+}
+
+priv fn find_bytes_from(hay: [u8], needle: [u8], start: u64) -> Option<u64> {
+    if needle.len() > hay.len() { return .None }
+    let limit = hay.len() - needle.len()
+    let i = start
+    while i <= limit {
+        let matched = for k in 0..needle.len() {
+            if hay[i + k] != needle[k] { break false }
+        } else { true }
+        if matched { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv fn rfind_bytes(hay: [u8], needle: [u8]) -> Option<u64> {
+    if needle.len() > hay.len() { return .None }
+    let i = hay.len() - needle.len() + 1
+    while i > 0 {
+        i -= 1
+        let matched = for k in 0..needle.len() {
+            if hay[i + k] != needle[k] { break false }
+        } else { true }
+        if matched { return .Some(i) }
+    }
+    .None
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args = std.os.args()
+        if args.len() > 2 {
+            std.sys.Stdio.eprintln("usage: gen_ts_json [OUT_PATH] [TARGET_BYTES]")
+            return 2u8
+        }
+        let out_path = if args.len() >= 1 { args[0].clone() } else { "bench_1mb.json" }
+        let target = if args.len() == 2 {
+            std.text.parse_u64(args[1]) catch {
+                _ => {
+                    std.sys.Stdio.eprintln("gen_ts_json: invalid target bytes '${args[1]}'")
+                    return 2u8
+                }
+            }
+        } else {
+            1_048_576
+        }
+        let text = generate(target)
+        let marker = "\"stars\": "
+        let mid = text.len() / 2
+        let pos = match find_bytes_from(text, marker, mid) {
+            .Some(p) => p,
+            .None => match find_bytes_from(text, marker, 0) {
+                .Some(p) => p,
+                .None => {
+                    std.sys.Stdio.eprintln("gen_ts_json: target too small (no items generated)")
+                    return 1u8
+                }
+            },
+        }
+        let end_pos = rfind_bytes(text, marker) ?? pos
+        let edit_off = pos + marker.len()
+        let end_off = end_pos + marker.len()
+        let mid_ch = text[edit_off..(edit_off + 1)].clone()
+        let end_ch = text[end_off..(end_off + 1)].clone()
+        try {
+            std.sys.write_text(out_path, text)?
+            std.sys.Stdio.write_out("wrote $out_path: bytes=${text.len()} mid_edit_off=$edit_off byte=$mid_ch end_edit_off=$end_off byte=$end_ch\n")?
+            0u8
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("gen_ts_json: cannot write $path ($kind)")
+                1u8
+            }
+        }
+    }
+}
+
+test "gen_ts_json: default 1 MiB fixture matches pinned size and SHA-256" {
+    let text = generate(1_048_576)
+    assert text.len() == 1_055_225
+    let digest = std.crypto.sha256(text)
+    let hex = ""
+    for b in digest { std.text.push_hex_u64(mut hex, b.to_u64(), 2) }
+    assert hex == "7782d93acb0b7b9209a35e0412bcda5fe9d1a445924ca38cea91928d61901ac5"
+}

@@ -37,7 +37,7 @@ Self-contained, **zero-`unsafe`** incremental GLR tree-sitter parser runtime wri
 | `c/arena.h` | 235 | 16-byte-aligned growing chunked bump arena (4 MiB initial, doubles to 64 MiB cap, in-place tail `realloc`, optional ASan manual poisoning + 16 B redzones) for the `-DTS_ALLOC_BUMP` control arm |
 | `run.sh` | 375 | Reproducible POSIX runner: fetches exact pinned upstream commits (incl. `mimalloc` `v2.5.5`), builds all 7 arms + ASan/UBSan bump check, verifies `0 %zmm` and parity, and runs locked ABBA `bbench` suites (`MAX_LOAD_LIST=0.5`) |
 | `data/extract_tables.py` | 1,024 | Extracts upstream `parser.c` (ABI 14 & 15) into `.bstb` v2 with zero-RLE `large_table`, deduplicated ASCII DFA run compression, and deduplicated Unicode ranges |
-| `data/gen_json.py` | 62 | Deterministic generator for `bench_1mb.json` (`1,055,225 B`, SHA-256 `7782d93acb0b7b9209a35e0412bcda5fe9d1a445924ca38cea91928d61901ac5`) |
+| `../../tools/gen_ts_json.blood` | 175 | Deterministic generator for `bench_1mb.json` (`1,055,225 B`, SHA-256 `7782d93acb0b7b9209a35e0412bcda5fe9d1a445924ca38cea91928d61901ac5`) |
 | `data/build_corpus.py` | 226 | Pinned, SHA-256-verified assembler for `bench_c.c` (13 files, `344,251 B`) and `bench_js.js` (27 files, `1,245,037 B`) from `$TS_REF` or `--fetch` |
 | `data/verify.py` | 545 | Parity, `TSPoint`, `persist-edit` (including fresh-fallback frozen-prefix checks), random-edit, invalid-input, malformed-`.bstb` v2 (`37` cases), DoS progress/linear guard (`6` cases), and `BLOOD_RT_SCRUB=1` verifier |
 | `data/json.bstb` | — | Pre-extracted `tree-sitter-json` v2 (`4,133 B`, SHA-256 `836325cb55c2ee1c788c629862d369a37073750ea924b772d076272e7826c194`) |
@@ -68,7 +68,7 @@ python3 data/extract_tables.py "$TS_REF/tree-sitter-c/src/parser.c" data/c.bstb
 python3 data/extract_tables.py "$TS_REF/tree-sitter-javascript/src/parser.c" data/javascript.bstb
 
 # Generate 1 MiB JSON fixture
-python3 data/gen_json.py data/generated/bench_1mb.json 1048576
+blood run ../../tools/gen_ts_json.blood -- data/generated/bench_1mb.json 1048576
 
 # Assemble pinned C (13 files, 344,251 B) and JS (27 files, 1,245,037 B) corpora
 # (uses $TS_REF clones, or pass --fetch to download pinned raw files from GitHub;

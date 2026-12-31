@@ -80,7 +80,7 @@ BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 "$WORK_DIR/bin/httpbench-blood-rel" selftest
 BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 "$WORK_DIR/bin/httpbench-blood-thin" selftest
 
 # 5. In-process parse+route benchmark (500,000 requests)
-python3 "$SUITE_DIR/gen_corpus.py" "$WORK_DIR/corpus.bin" 1000
+"${TOOLS_BLOOD:-$BLOOD}" run "$SUITE_DIR/../../tools/gen_http_corpus.blood" -- "$WORK_DIR/corpus.bin" 1000
 "$BBENCH" --hw --max-load "$MAX_LOAD" --lock --order abba --runs 10 --warmup 3 \
     --bin "$WORK_DIR/bin/httpbench-blood-rel" \
     --bin "$WORK_DIR/bin/httpbench-blood-thin" \
