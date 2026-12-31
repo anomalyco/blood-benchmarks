@@ -30,25 +30,6 @@ The files listed below contain third-party code, pre-extracted data, or benchmar
   - Runtime (`tree-sitter`): Copyright (c) 2018 Max Brunsfeld
 - **Notes:** `benches/tree-sitter/data/{c,javascript,json,regex}.bstb` are compact binary grammar tables extracted from the pinned upstream grammars above. `benches/tree-sitter/blood/scanner.blood` includes a Blood port of `tree-sitter-javascript/src/scanner.c`.
 
-### `rattle` Stairs Scene (`benches/ray-tracer/blood/main.blood`, `benches/ray-tracer/blood/main_bvh.blood`)
-- **Upstream:** https://github.com/anthropics/rattle (commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`, `examples/ray_tracer/scenes/src/stairs.rs`)
-- **License:** Apache License, Version 2.0
-- **Copyright:** Copyright 2026 Anthropic PBC
-- **Modification notice:** The 27-primitive stairs scene definition (coordinates, materials, and stair layout) was ported to Blood (`blood_stairs`) with a standalone BVH8/beam variant (`main_bvh.blood`) and scene-specialized bounds.
-- **Upstream `NOTICE`:**
-
-```text
-Rattle
-Copyright 2026 Anthropic PBC
-
-This product includes software developed at Anthropic PBC.
-
-Third-party notices are in rattle/NOTICE, antt/NOTICE.md, antt/mathlib/NOTICE.md,
-x86-model/x86/NOTICE (Intel XED, Lean 4, Cephes), x86-model/x86-user/NOTICE (Linux) and
-x86-model/x86-run/NOTICE (SplitMix64), and in the files that those name. Code that is ported from
-other projects lies in the folders named third_party, with its licenses.
-```
-
 ### The Computer Language Benchmarks Game (`benches/clbg-kernels/`)
 - **Upstream:** https://benchmarksgame-team.pages.debian.net/benchmarksgame/
 - **License:** Revised BSD License (3-Clause BSD)

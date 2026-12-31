@@ -71,8 +71,8 @@ All four languages implement the same algorithm and must match the exact stdout 
 - **Matching ISA on `x86_64`:** when `BLOOD_CPU=x86-64-v3`, release builds pass `-march=x86-64-v3` (`clang`), `-C target-cpu=x86-64-v3` (`rustc` and `cargo`), and `GOAMD64=v3` (`go`).
 - **Peak RSS:** collected via GNU `/usr/bin/time -q -f %M` when available; recorded as `null` otherwise.
 
-## Optional `silk` and `rattle` hooks
+## Included toolchains
 
-`langs/` intentionally includes only standard publicly available rivals (`blood`, `c`, `go`, `rust`). Optional `silk` and `rattle` source directories and driver hooks are omitted from this suite so anyone can reproduce it with standard toolchains; they can be wired in as optional opt-in hooks in a follow-up once their public toolchains, standard libraries, and workload sources are pinned.
+`langs/` includes standard publicly available toolchains (`blood`, `c`, `go`, `rust`) so anyone can reproduce this suite without extra setup.
 
 > **Privacy note:** `run.py` omits hostnames and absolute binary paths from its JSON output. Inspect and sanitize any custom fields before committing a receipt under `results/`.
