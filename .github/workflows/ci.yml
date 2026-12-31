@@ -4,57 +4,33 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       suite:
-        description: "Benchmark suite to check (or 'all')"
+        description: "Standalone benchmark suite to check (or 'all')"
         required: true
         default: "all"
         type: choice
         options:
           - all
-          - 1brc
-          - blood-test
           - bob-3d
-          - brotli
-          - bsqlite
-          - bvr41
           - clbg-kernels
-          - cli-suite
-          - compile-scale
           - compile-time
-          - csv
           - float-url
-          - grep
-          - http
-          - http-c10k
-          - image
-          - json
-          - lossless
-          - lz4
-          - markdown
           - ninja
           - order-book
           - parquet
           - pdf-toolkit
-          - proto
           - ray-tracer
-          - regex
           - related-post-gen
-          - scheduler
           - smhasher3-hash
           - svg-render
           - temporal-mini
-          - toml
           - tree-sitter
-          - wasm
           - wasm-opt
           - wireguard
-          - workflows-10k
-          - yaml
-          - zlib
           - zoekt
-          - zstd
 
 permissions:
   contents: read
@@ -144,113 +120,62 @@ jobs:
               - 'workspace.blood'
               - '.github/workflows/ci.yml'
               - '.github/actions/install-blood/action.yml'
-            1brc:
-              - 'benches/1brc/**'
-            blood-test:
-              - 'benches/blood-test/**'
-            bob-3d:
-              - 'benches/bob-3d/**'
-            brotli:
-              - 'benches/brotli/**'
-            bsqlite:
-              - 'benches/bsqlite/**'
-            bvr41:
-              - 'benches/bvr41/**'
-            clbg-kernels:
-              - 'benches/clbg-kernels/**'
-            cli-suite:
-              - 'benches/cli-suite/**'
-            compile-scale:
-              - 'benches/compile-scale/**'
-            compile-time:
-              - 'benches/compile-time/**'
-            csv:
-              - 'benches/csv/**'
-            float-url:
-              - 'benches/float-url/**'
-            grep:
-              - 'benches/grep/**'
-            http:
-              - 'benches/http/**'
-            http-c10k:
-              - 'benches/http-c10k/**'
-            image:
-              - 'benches/image/**'
-            json:
-              - 'benches/json/**'
-            lossless:
-              - 'benches/lossless/**'
-            lz4:
-              - 'benches/lz4/**'
-            markdown:
-              - 'benches/markdown/**'
-            ninja:
-              - 'benches/ninja/**'
-            order-book:
-              - 'benches/order-book/**'
-            parquet:
-              - 'benches/parquet/**'
-            pdf-toolkit:
-              - 'benches/pdf-toolkit/**'
-            proto:
-              - 'benches/proto/**'
-            ray-tracer:
-              - 'benches/ray-tracer/**'
-            regex:
-              - 'benches/regex/**'
-            related-post-gen:
-              - 'benches/related-post-gen/**'
-            scheduler:
-              - 'benches/scheduler/**'
-            smhasher3-hash:
-              - 'benches/smhasher3-hash/**'
-            svg-render:
-              - 'benches/svg-render/**'
-            temporal-mini:
-              - 'benches/temporal-mini/**'
-            toml:
-              - 'benches/toml/**'
-            tree-sitter:
-              - 'benches/tree-sitter/**'
-            wasm:
-              - 'benches/wasm/**'
-            wasm-opt:
-              - 'benches/wasm-opt/**'
-            wireguard:
-              - 'benches/wireguard/**'
-            workflows-10k:
-              - 'benches/workflows-10k/**'
-            yaml:
-              - 'benches/yaml/**'
-            zlib:
-              - 'benches/zlib/**'
-            zoekt:
-              - 'benches/zoekt/**'
-            zstd:
-              - 'benches/zstd/**'
+            benches:
+              - 'benches/**'
 
-      - name: Build matrix of suites to check
+      - name: Build matrix of standalone suites to check
         id: matrix
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_SUITE: ${{ inputs.suite || '' }}
           TOOLCHAIN_CHANGED: ${{ steps.filter.outputs.toolchain || 'false' }}
-          FILTER_CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          BENCHES_FILES: ${{ steps.filter.outputs.benches_files || '[]' }}
         run: |
           set -euo pipefail
-          all_json="$(find benches -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort | jq -Rsc 'split("\n") | map(select(length > 0))')"
+          # Only suites without blood_repo_dep/external_wrapper can run standalone
+          # blood check/lint/test here; filter the rest out before spawning runners.
+          standalone_list=()
+          skipped_list=()
+          while IFS= read -r suite; do
+            toml="benches/${suite}/bench.toml"
+            if [ -f "$toml" ] && grep -Eq '^[[:space:]]*(blood_repo_dep|external_wrapper)[[:space:]]*=[[:space:]]*true([[:space:]]*(#.*)?)?$' "$toml"; then
+              skipped_list+=("$suite")
+            else
+              standalone_list+=("$suite")
+            fi
+          done < <(find benches -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort)
+
+          to_json_array() {
+            if [ "$#" -eq 0 ]; then
+              printf '[]'
+            else
+              printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0))'
+            fi
+          }
+
+          standalone_json="$(to_json_array "${standalone_list[@]}")"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_SUITE" != "all" ] && [ ! -d "benches/${INPUT_SUITE}" ]; then
+            echo "::error::Unknown benchmark suite: ${INPUT_SUITE}"
+            exit 1
+          fi
+
           selected="$(jq -nc \
-            --argjson all "$all_json" \
+            --argjson standalone "$standalone_json" \
             --arg event "$EVENT_NAME" \
             --arg choice "$INPUT_SUITE" \
             --arg tc "$TOOLCHAIN_CHANGED" \
-            --argjson changed "$FILTER_CHANGES" \
+            --argjson files "$BENCHES_FILES" \
             'if $event == "workflow_dispatch" then
-               if $choice == "all" then $all else [$choice] end
+               if $choice == "all" then $standalone
+               else [$standalone[] | select(. == $choice)]
+               end
              elif $tc == "true" then
-               $all
+               $standalone
              else
-               [$all[] | select(. as $s | $changed | index($s) != null)]
+               ($files
+                 | map(select(test("\\.md$"; "i") | not) | split("/") | select(length >= 3) | .[1])
+                 | unique) as $changed
+               | [$standalone[] | select(. as $s | $changed | index($s) != null)]
              end')"
           count="$(jq -r 'length' <<<"$selected")"
           has_suites="false"
@@ -261,12 +186,13 @@ jobs:
             printf 'suites=%s\n' "$selected"
             printf 'has_suites=%s\n' "$has_suites"
           } >> "$GITHUB_OUTPUT"
+          echo "Standalone suites: ${#standalone_list[@]} (excluded ${#skipped_list[@]} blood_repo_dep/external_wrapper: ${skipped_list[*]})"
           echo "Selected ${count} suite(s): ${selected}"
 
   bench:
     name: Check ${{ matrix.suite }}
     needs: changes
-    if: needs.changes.outputs.has_suites == 'true'
+    if: needs.changes.outputs.has_suites == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -288,11 +214,6 @@ jobs:
         run: |
           set -euo pipefail
           suite_dir="benches/${SUITE}"
-
-          if [ -f "${suite_dir}/bench.toml" ] && grep -Eq '^[[:space:]]*(blood_repo_dep|external_wrapper)[[:space:]]*=[[:space:]]*true' "${suite_dir}/bench.toml"; then
-            echo "    (suite ${SUITE} is an external wrapper or depends on the main blood repository; skipping standalone blood check/lint/test)"
-            exit 0
-          fi
 
           run_pkg() {
             local dir="$1"

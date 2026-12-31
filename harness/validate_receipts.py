@@ -366,9 +366,10 @@ def main() -> int:
     ci_path = root / ".github" / "workflows" / "ci.yml"
     if ci_path.exists():
         ci_text = ci_path.read_text(encoding="utf-8")
-        for sdir in sorted(p.name for p in (root / "benches").iterdir() if p.is_dir()):
-            if f"'benches/{sdir}/**'" not in ci_text and f'"benches/{sdir}/**"' not in ci_text:
-                warnings.append(f"CI paths-filter omits benches/{sdir}/**")
+        if "'benches/**'" not in ci_text and '"benches/**"' not in ci_text:
+            for sdir in sorted(p.name for p in (root / "benches").iterdir() if p.is_dir()):
+                if f"'benches/{sdir}/**'" not in ci_text and f'"benches/{sdir}/**"' not in ci_text:
+                    warnings.append(f"CI paths-filter omits benches/{sdir}/**")
 
     # Check gen_site.py has zero hardcoded `parity="PASS"` literals.
     gs_text = (HERE / "gen_site.py").read_text(encoding="utf-8")
