@@ -2,7 +2,7 @@
 
 Pinned thin wrapper for the 6-workload freestanding `wasm32-unknown-unknown` Blood-vs-Rust duel (`bench/wasm/`) in `anomalyco/blood` at `bcacd7b04e26af0800db9f49193a6f3a68c6b8b5` (`v0.0.16`), driven by `run.mjs` on Node (V8) and Bun (JSC).
 
-> **Scope note:** This suite measures freestanding `wasm32-unknown-unknown` guest kernels compiled from Blood vs Rust. It is distinct from [`benches/wasm-opt/`](../wasm-opt/) (the native `bwasmopt` validator, stripper, and optimizer) and the private standalone `bwasm` runtime.
+> **Scope note:** This suite measures freestanding `wasm32-unknown-unknown` guest kernels compiled from Blood vs Rust. It is distinct from [`benches/wasm-opt/`](../wasm-opt/) (the native `bwasmopt` validator, stripper, and optimizer).
 
 > **Source note:** Blood sources (`std`, `pkg/csv`, `pkg/regex`, `bench/wasm/blood`) and the Rust rival crate are not vendored here; pass `BLOOD_SRC=/path/to/blood` to `./run.sh`.
 

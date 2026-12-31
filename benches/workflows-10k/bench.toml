@@ -41,7 +41,7 @@ non_comment_unsafe_tokens_blood = 0
 blood_allow_ffi_note = "blood/package.blood sets allow_ffi: true on the bsqlite dependency solely because pkg/bsqlite declares ffi: Ffi { symbols: [\"bsqlite_*\"] } to export its C ABI; blood/src/main.blood contains 0 unsafe and imports no C symbols."
 rust_unsafe_note = "rust-tokio/src/main.rs sets #![deny(unsafe_op_in_unsafe_fn)] and isolates 9 unsafe blocks/items (unsafe impl Send + extern \"C\" calls) to its libsqlite3 FFI wrapper module (sqlite_store); concurrency and HTTP client logic are safe Rust."
 go_unsafe_note = "go/main.go uses cgo (#cgo LDFLAGS: -lsqlite3) and imports \"unsafe\" once (C.free(unsafe.Pointer(cerr))) for libsqlite3 error cleanup."
-notes = "std and pkg/* are not duplicated into blood-benchmarks (AGENTS.md rule 10). Private repository access is required while pre-alpha; pass --blood-repo PATH or BLOOD_REPO=PATH to run.sh."
+notes = "std and pkg/* are not duplicated into blood-benchmarks (AGENTS.md rule 10). Pass --blood-repo PATH or BLOOD_REPO=PATH to run.sh."
 
 [stores]
 map = "Mutex-guarded in-memory wf and audit hash maps in all four languages. Blood (Map.new), Rust (HashMap::new), and Go (make(map)) start empty without presizing; C's open-addressing U64Map starts at 64 slots (INIT_MAP_CAP = 64) and grows by doubling at >70% load. Isolates concurrency, timer, and HTTP scheduling overhead from SQLite engine differences."

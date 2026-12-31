@@ -1603,7 +1603,7 @@ def main() -> int:
                         "go/main.go uses cgo (#cgo LDFLAGS: -lsqlite3) and imports \"unsafe\" "
                         "once (C.free(unsafe.Pointer(cerr))) for libsqlite3 error cleanup."
                     ),
-                    "note": "Private repository access is required to rebuild std and pkg/* while pre-alpha.",
+                    "note": "Built against the pinned anomalyco/blood checkout (std and pkg/* are not duplicated here).",
                 },
                 "host": host,
                 "toolchains": toolchains,

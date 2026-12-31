@@ -12,7 +12,7 @@ blood_repo_ref = "bcacd7b04e26af0800db9f49193a6f3a68c6b8b5"
 blood_commit = "bcacd7b04e26af0800db9f49193a6f3a68c6b8b5"
 blood_version = "0.0.16"
 status = "pending"
-description = "Pinned thin wrapper for the 6-workload freestanding wasm32-unknown-unknown Blood-vs-Rust duel (`bench/wasm/`) from anomalyco/blood@bcacd7b04e26af0800db9f49193a6f3a68c6b8b5, executed via `run.mjs` on Node (V8) and Bun (JSC) with zero host imports, zero wasm-opt, 1 MiB stack-first guard, 21 ABBA samples, liveness scaling gate, and pinned expected.tsv payload checksums. Distinct from benches/wasm-opt (native WebAssembly optimizer) and the private standalone bwasm runtime."
+description = "Pinned thin wrapper for the 6-workload freestanding wasm32-unknown-unknown Blood-vs-Rust duel (`bench/wasm/`) from anomalyco/blood@bcacd7b04e26af0800db9f49193a6f3a68c6b8b5, executed via `run.mjs` on Node (V8) and Bun (JSC) with zero host imports, zero wasm-opt, 1 MiB stack-first guard, 21 ABBA samples, liveness scaling gate, and pinned expected.tsv payload checksums. Distinct from benches/wasm-opt (native WebAssembly optimizer)."
 
 [source]
 repo = "https://github.com/anomalyco/blood"
@@ -33,7 +33,7 @@ notes = "Source, std, pkg/csv, pkg/regex, and the Rust rival crate are not vendo
 "bench/wasm/rust/src/lib.rs" = "216680abec2d32ddeabb903308b88ea4794d74daca91919719f2d315385268d1"
 
 [scope]
-distinct_from = ["benches/wasm-opt (native bwasmopt validator/stripper/optimizer)", "bwasm (private standalone WebAssembly runtime)"]
+distinct_from = ["benches/wasm-opt (native bwasmopt validator/stripper/optimizer)"]
 runtimes = ["node (v8)", "bun (jsc)"]
 wasm_opt = false
 host_imports = 0
@@ -108,7 +108,7 @@ rust_impl = "sha2 crate (scalar on wasm32)"
 [caveats]
 items = [
   "Pending fresh v0.0.16 measurement; upstream bench/wasm/README.md withdrew its earlier unverified 2026-12-09 speed tables, so no speed numbers are published here.",
-  "Distinct from benches/wasm-opt (native bwasmopt validator/stripper/optimizer) and the private standalone bwasm runtime.",
+  "Distinct from benches/wasm-opt (native bwasmopt validator/stripper/optimizer).",
   "regex_teddy is asymmetric (Blood v128 Teddy prefilter vs Rust scalar aho-corasick) and must be reported separately and excluded from win counts.",
   "Blood compiles with zero unsafe and default overflow traps (explicit @overflow(wrap) on FNV-1a fold and wrapping helpers); Rust builds with opt-level=3, lto=fat, codegen-units=1, panic=abort, strip=symbols, +simd128, --stack-first, -zstack-size=1048576 (3 unsafe blocks strictly outside kernels for allocator/slice FFI).",
   "No wasm-opt is applied to either binary; sizes are measured on the exact executed bytes (raw and gzip -9 -n).",

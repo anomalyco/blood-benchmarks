@@ -47,7 +47,7 @@ included_prs = [
     "PR #9235 (792f3d06ced): PoolTasks client shard startup barrier, bounded poll drain, packed arena structs (32/48/120 B), zero-alloc GET classifier, and compact WsClient (96 B inline) with zero-copy receive and scratch send",
     "PR #9262 (eb253428cc8): lossless bsqlite open_memory keep_main commit optimizations (shared pin with workflows-10k)",
 ]
-notes = "Source and std/pkg are not duplicated into blood-benchmarks (AGENTS.md rule 10). Private repository access is required while pre-alpha; pass --blood-repo PATH or BLOOD_REPO=PATH to run.sh (run.sh fails if HEAD differs from the pinned commit unless --allow-unpinned is set)."
+notes = "Source and std/pkg are not duplicated into blood-benchmarks (AGENTS.md rule 10). Pass --blood-repo PATH or BLOOD_REPO=PATH to run.sh (run.sh fails if HEAD differs from the pinned commit unless --allow-unpinned is set)."
 
 [fairness]
 neutral_peer_driver = "c-epoll"

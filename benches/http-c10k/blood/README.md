@@ -1,6 +1,6 @@
 # Blood reference binary (thin wrapper)
 
-Per `AGENTS.md` rule 10, `bench/concurrency-arena` is not duplicated into this repository. Both Blood variants are built directly from `anomalyco/blood` at pinned commit `eb253428cc8e7a235a23489dd9d0a4cc4226c110` (package `bench/concurrency-arena`, entry `bench.conc.main`, zero `unsafe` in `.blood` sources; private-repo access is required while Blood is pre-alpha).
+Per `AGENTS.md` rule 10, `bench/concurrency-arena` is not duplicated into this repository. Both Blood variants are built directly from `anomalyco/blood` at pinned commit `eb253428cc8e7a235a23489dd9d0a4cc4226c110` (package `bench/concurrency-arena`, entry `bench.conc.main`, zero `unsafe` in `.blood` sources).
 
 That pinned commit includes:
 
