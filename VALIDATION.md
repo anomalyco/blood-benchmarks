@@ -1,0 +1,4 @@
+# Local validation (source-only; no official performance receipt)
+
+Base: anomalyco/blood-benchmarks main commit 0e90979cd3e180ba52350dc0aea21c9154237f90.
+Blood 0.0.23; Rust 1.101.0; Clang 19.1.7; target x86-64-v3. Verified pinned Blood release archive. Blood check/lint/test and Rust test passed. All six stripped variants pass literal zero-ZMM disassembly check. Each normal and BLOOD_RT_SCRUB=1 pass verifies 207 JSON cases × six binaries, and the independent SHA-256 of output for each of three generated sizes. No mismatched outputs or unexpected rejection. Generated README/site/specs and existing 162 receipt files pass repository checks. The scoreboard spec source count changed; chart CLI was unavailable to refresh the PNG. No bbench tool available in this environment, so no locked hardware counters or publishable performance evidence. A maintainer running official harness on an appropriate idle host must supply qualifying receipts.

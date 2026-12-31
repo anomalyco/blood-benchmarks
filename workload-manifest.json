@@ -1,0 +1,29 @@
+[
+  {
+    "name": "small",
+    "file": "small.json",
+    "rows": 1000,
+    "bytes": 89081,
+    "input_sha256": "30caf5ae9c83d920b8f35eb8dcedada1b922e99848c5c81386e437d99425b4bc",
+    "output": "1000 282 69862692 415583867440862273\n",
+    "stdout_sha256": "7946d390ad7b05de60be4f891afedc45ddc96ca06f5ec8e176163897b195ddc7"
+  },
+  {
+    "name": "medium",
+    "file": "medium.json",
+    "rows": 48000,
+    "bytes": 4295401,
+    "input_sha256": "feba6ce7a9464a3b40b3473d97ca0c7e5779bd3a9ccbd53bd0ef5954cb26cf6a",
+    "output": "48000 13606 3378013766 6437004953364651303\n",
+    "stdout_sha256": "3ec25d16040308fec48de15849bdee1efa04a81b3f9233df2ca9f5d87e3d17ec"
+  },
+  {
+    "name": "large",
+    "file": "large.json",
+    "rows": 400000,
+    "bytes": 35801416,
+    "input_sha256": "cba02d053c58f394ed3c2b069987acb6dd5e9b3550d3a1a9a0b3ebbb7f9dca46",
+    "output": "400000 114279 28608416972 5583260278867579006\n",
+    "stdout_sha256": "eba3894d08be57ca1c3ec19ec75b842ac882fcf44ebb954f4aa5f4b195a63d48"
+  }
+]

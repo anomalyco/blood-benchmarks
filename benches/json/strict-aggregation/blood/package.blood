@@ -1,0 +1,5 @@
+Package {
+    name: "strict_json_aggregation"
+    version: "0.1.0"
+    entry: "strict_json_aggregation.main"
+}

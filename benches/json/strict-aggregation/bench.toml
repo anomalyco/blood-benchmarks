@@ -1,0 +1,34 @@
+[benchmark]
+name = "json-strict-aggregation"
+title = "Strict fixed-schema JSON: Blood Pull vs Rust serde_json"
+category = "parsing-serialization"
+tier = "idiomatic-safe"
+measurement_tier = "exploratory"
+status = "pending"
+unsafe_allowed = false
+custom_c_ffi_allowed = false
+blood_repo_dep = false
+description = "Synthetic, deterministic typed JSON aggregation. Both validate exactly the same four fields, Unicode, and checked aggregation, produce a structural checksum, and reject malformed input without partial output. No headline claims until official bbench receipts."
+
+[source]
+visibility = "public"
+blood_repo = "https://github.com/anomalyco/blood"
+blood_version = "0.0.23"
+blood_release_linux_x86_64_sha256 = "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a"
+rust_version = "1.101.0"
+rust_dependencies = "rust/Cargo.lock"
+
+[environment]
+cpu_target = "x86-64-v3"
+allocator_blood = "Blood default"
+allocator_rust = "Rust System (glibc on target Linux)"
+
+[runner]
+command = "sh benches/json/strict-aggregation/run.sh --smoke"
+measure = "sh benches/json/strict-aggregation/run.sh --measure"
+corpus = "corpus.py"
+default_runs = 10
+default_warmup = 3
+default_max_load = 0.5
+order = "abba"
+parity = "stdout SHA-256 plus rejection and BLOOD_RT_SCRUB=1"

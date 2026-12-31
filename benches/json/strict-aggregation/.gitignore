@@ -1,0 +1,4 @@
+/build/
+/data/generated/
+/rust/target/
+/blood/.blood/
