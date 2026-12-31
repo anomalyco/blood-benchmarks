@@ -53,11 +53,11 @@ fn walk_hash(doc: yaml.Doc, src: [u8], idx: u32, h0: u64) -> (u64, u32) {
             (fnv_u8(h, 6u8), end)
         },
         .Scalar => {
-            let bs = doc.as_bytes_with(src, id)
+            let bs = doc.as_bytes_with(src, id) ?? b""
             (fnv_bytes(fnv_u64(fnv_u8(h0, 7u8), bs.len()), bs), idx + 1u32)
         },
         .Alias => {
-            let bs = doc.as_bytes_with(src, id)
+            let bs = doc.as_bytes_with(src, id) ?? b""
             (fnv_bytes(fnv_u64(fnv_u8(h0, 8u8), bs.len()), bs), idx + 1u32)
         },
     }
@@ -102,7 +102,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let data: Vec<u8> = try { std.sys.Fs.read(args[2])? } catch { _ => return 2u8 }
     let src: [u8] = data.view_of()
     if mode == "events" {
-        let doc = try { yaml.parse_all_bytes(src)? } catch { _ => return 10u8 }
+        let doc = try { yaml.Doc.parse(src, yaml.Options { documents: .Stream })? } catch { _ => return 10u8 }
         let ev = doc.to_events()
         let _ = try { std.sys.Stdio.write_out(std.bytes.of_str(ev).view_of())? } catch { _ => return 3u8 }
         return 0u8
@@ -113,7 +113,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         let sc = yaml.ParseScratch.new()
         let doc = yaml.Doc.new()
         for it: u64 in 0u64..iters {
-            try { yaml.Doc.parse_all_view_into(src, mut sc, mut doc)? } catch { _ => return 10u8 }
+            try { yaml.Doc.parse_view_into(mut doc, src, mut sc, yaml.Options { documents: .Stream })? } catch { _ => return 10u8 }
             acc += doc.node_count()
             if it == 0u64 { h = doc_digest(doc, src) }
         }
@@ -121,7 +121,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         for it: u64 in 0u64..iters {
             let sc = yaml.ParseScratch.new()
             let doc = yaml.Doc.new()
-            try { yaml.Doc.parse_all_view_into(src, mut sc, mut doc)? } catch { _ => return 10u8 }
+            try { yaml.Doc.parse_view_into(mut doc, src, mut sc, yaml.Options { documents: .Stream })? } catch { _ => return 10u8 }
             acc += doc.node_count()
             if it == 0u64 { h = doc_digest(doc, src) }
         }

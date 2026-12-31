@@ -58,7 +58,7 @@ variants = [
 ]
 
 [corpus.parse]
-generator = "gen_corpus.py"
+generator = "tools/gen_http_corpus.blood"
 args = ["corpus.bin", "1000"]
 iters = 500
 total_requests = 500000

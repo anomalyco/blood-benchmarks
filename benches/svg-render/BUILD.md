@@ -29,7 +29,6 @@ benches/svg-render/
 │       └── tests.blood      # 13 unit, integration, and adversarial tests (colors, XML/entities, path `d`/arcs, transforms, winding/clipping, gradients/`<use>`, PNG round-trip/multi-IDAT, stroke/group opacity, `<use>` cycles/fan-out bomb, non-finite floats/surrogates/leading zeros, canvas limits, `Z L` implicit moveto, cubic cap drain, truncated XML)
 ├── data/
 │   ├── fetch.sh             # fetches Ghostscript Tiger SVGs with pinned SHA-256 checksums
-│   ├── gen.py               # deterministic SplitMix64 generator for `icons-grid.svg` and `curves-stress.svg`
 │   └── verify_parity.py     # pure-Python PNG decoder + gated straight & premultiplied MAE/RMSE/PSNR checker (exits non-zero on failure)
 ├── bench.toml               # workload, verification, safety-limit, and environment manifest
 └── BUILD.md                 # this document
@@ -80,7 +79,7 @@ The verification commands below match `bench.toml` `[verify]`:
 ```sh
 cd benches/svg-render
 sh data/fetch.sh data/generated
-python3 data/gen.py data/generated
+blood run ../../tools/gen_svg_scenes.blood -- data/generated
 
 export BLOOD_CPU=x86-64-v3 BLOOD_JOBS=3
 mkdir -p out
@@ -111,7 +110,7 @@ python3 data/verify_parity.py --scene tiger-1024 out/tiger-blood.png out/tiger-r
 
 ### Gated Pixel Parity vs `resvg 0.51.0`
 
-*(Note: gate thresholds in `data/verify_parity.py` were fitted to the observed results, sitting ~1.5–2 dB and ~1.5 percentage points below the verified `bsvg` vs `resvg 0.51.0` baselines. `tiger.svg` is the only real-world SVG timed, at two sizes; `icons-grid` and `curves-stress` are synthetic outputs of `data/gen.py`.)*
+*(Note: gate thresholds in `data/verify_parity.py` were fitted to the observed results, sitting ~1.5-2 dB and ~1.5 percentage points below the verified `bsvg` vs `resvg 0.51.0` baselines. `tiger.svg` is the only real-world SVG timed, at two sizes; `icons-grid` and `curves-stress` are synthetic outputs of `tools/gen_svg_scenes.blood`.)*
 
 | Scene | Size | Straight MAE (/255) | Straight RMSE | Straight PSNR | Premul MAE (/255) | Premul PSNR | Exact % | `<= 2` % | `<= 4` % | Gate (premul PSNR / `<= 4`) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -189,5 +188,5 @@ Both binaries read the SVG from disk and write a compressed RGBA8 PNG to disk (`
 4. **File output semantics:** Blood's `std.sys.Fs.write` performs `write_atomic` (temp file + rename, ~4.1 ms for 377 KB on ext4). To match `resvg`'s direct `File::create` behavior, `bsvg` uses `std.sys.Fs.open(..., OpenHow.Truncate)` + `write_all` + `defer close_quiet`.
 5. **Stdlib optimization note:** `std.f64.floor` / `ceil` in Blood 0.0.12 are bit-twiddling functions rather than `vroundsd`, so `raster.blood` converts already-clamped, finite, non-negative coordinates directly via `.to_u64()` (`vcvttsd2si`).
 6. **Overflow-check opt-outs:** default integer overflow checks are enabled, except **7 hot functions annotated `@overflow(wrap)`**: `accum_row_seg`, `coverage_u32`, `scale_premul`, `blend_over_inv`, `blend_over_inv_8`, and `blend_over` in `blood/src/raster.blood`, plus `sub_u8x4` in `blood/src/png.blood`. Bounds checks remain on.
-7. **Parity gate & corpus composition:** `data/verify_parity.py` thresholds were fitted ~1.5–2 dB / ~1.5 pp below the verified `bsvg` baselines; `icons-grid` has `10.09%` of pixels differing by `> 4/255`. Only one real-world image (`tiger.svg`, at two sizes) is timed; `icons-grid` and `curves-stress` are synthetic outputs of `data/gen.py`.
+7. **Parity gate & corpus composition:** `data/verify_parity.py` thresholds were fitted ~1.5-2 dB / ~1.5 pp below the verified `bsvg` baselines; `icons-grid` has `10.09%` of pixels differing by `> 4/255`. Only one real-world image (`tiger.svg`, at two sizes) is timed; `icons-grid` and `curves-stress` are synthetic outputs of `tools/gen_svg_scenes.blood`.
 8. **Queued `v0.0.13` rerun:** rebuild `resvg 0.51.0` from source with `-C target-cpu=x86-64-v3` (and/or include a baseline `x86-64` `bsvg` control), match render timer/warm-up/allocation semantics and store raw samples, run locked (`--lock --max-load 0.5`) with `resvg` as the `bbench` baseline, and add more real-world SVG inputs.

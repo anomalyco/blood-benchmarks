@@ -1,0 +1,328 @@
+/// Strict verifier for `benches/related-post-gen` outputs.
+///
+/// Checks JSON schema, post count, uniqueness of post IDs, absence of self-references or duplicate
+/// recommendations, exact 5 related posts per post, shared-tag optimality against either a
+/// precomputed `correct_related.json` object or a reference output JSON array, optional payload
+/// equality against `posts.json`, and SHA-256 byte-exact parity against a reference output.
+///
+/// Uses only `std`, so
+/// `blood run tools/verify_related_posts.blood -- <output.json> <reference_or_correct.json> [posts.json]`
+/// works standalone.
+namespace tools.verify_related_posts
+
+priv fn sha256_hex(bytes: [u8]) -> str {
+    let digest = std.crypto.sha256(bytes)
+    let hex = ""
+    for b in digest { std.text.push_hex_u64(mut hex, b.to_u64(), 2) }
+    hex
+}
+
+priv fn contains_str(items: [str], target: str) -> bool {
+    for item in items {
+        if item == target { return true }
+    }
+    false
+}
+
+/// Counts distinct keys in an object key list (matching Python `dict` last-key-wins semantics).
+priv fn unique_keys(keys: buf<str>, n: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..n {
+        if !contains_str(out, keys[i]) { out.push(keys[i].clone()) }
+    }
+    out
+}
+
+/// Order-independent JSON equality matching Python `json.loads` value equality (last-key-wins on
+/// duplicate object keys).
+priv fn json_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    match (a, b) {
+        (.Null, .Null) => true,
+        (.Bool { value: av }, .Bool { value: bv }) => av == bv,
+        (.Str { value: av }, .Str { value: bv }) => av == bv,
+        (.Number { .. }, .Number { .. }) => {
+            match (a.as_i64(), b.as_i64()) {
+                (.Some(ai), .Some(bi)) => return ai == bi,
+                _ => {}
+            }
+            match (a.as_u64(), b.as_u64()) {
+                (.Some(au), .Some(bu)) => return au == bu,
+                _ => {}
+            }
+            match (a.as_f64(), b.as_f64()) {
+                (.Some(af), .Some(bf)) => return af == bf,
+                _ => {}
+            }
+            a.encode() == b.encode()
+        }
+        (.List { items: ai }, .List { items: bi }) => {
+            if ai.len() != bi.len() { return false }
+            for i in 0..ai.len() {
+                if !json_eq(ai[i], bi[i]) { return false }
+            }
+            true
+        }
+        (.Object { keys: ak, values: av }, .Object { keys: bk, values: bv }) => {
+            let uk_a = unique_keys(ak, std.num.min<u64>(ak.len(), av.len()))
+            let uk_b = unique_keys(bk, std.num.min<u64>(bk.len(), bv.len()))
+            if uk_a.len() != uk_b.len() { return false }
+            for k in uk_a {
+                let .Some(va) = a.get_view(k) else { return false }
+                let .Some(vb) = b.get_view(k) else { return false }
+                if !json_eq(va, vb) { return false }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+priv fn extract_unique_tags(val: std.json.Value, ctx: str) -> Result<Vec<str>, str> {
+    let .List { items } = val else {
+        return .Err("error: 'tags' must be an array in $ctx")
+    }
+    let tags: Vec<str> = []
+    for i in 0..items.len() {
+        let .Some(t) = items[i].as_str() else {
+            return .Err("error: tag must be a string in $ctx")
+        }
+        if !contains_str(tags, t) { tags.push(t) }
+    }
+    .Ok(tags)
+}
+
+priv fn shared_tag_scores(
+    data: std.json.Value,
+    has_posts: bool,
+    posts_by_id: Map<str, std.json.Value>,
+) -> Result<Map<str, u64>, str> {
+    let .List { items } = data else {
+        return .Err("error: expected top-level JSON array of posts")
+    }
+    let scores: Map<str, u64> = Map.new()
+    for pi in 0..items.len() {
+        let post = items[pi]
+        if !post.is_object() {
+            return .Err("error: expected post object")
+        }
+        let .Some(pid_v) = post.get_view("_id") else {
+            return .Err("error: missing key '_id' in post")
+        }
+        let .Some(tags_v) = post.get_view("tags") else {
+            return .Err("error: missing key 'tags' in post")
+        }
+        let .Some(rel_v) = post.get_view("related") else {
+            return .Err("error: missing key 'related' in post")
+        }
+        let .Some(pid) = pid_v.as_str() else {
+            return .Err("error: post '_id' must be a string")
+        }
+        if scores.lookup(pid).is_some() {
+            return .Err("error: duplicate post _id '$pid'")
+        }
+        let tags = match extract_unique_tags(tags_v, "post '$pid'") {
+            .Ok(t) => t,
+            .Err(e) => return .Err(e),
+        }
+        let .List { items: rel } = rel_v else {
+            return .Err("error: 'related' must be an array in post '$pid'")
+        }
+        if rel.len() != 5 {
+            return .Err("error: post '$pid' has ${rel.len()} related posts (expected 5)")
+        }
+        let seen_rel: Vec<str> = []
+        let total: u64 = 0
+        for ri in 0..rel.len() {
+            let r = rel[ri]
+            if !r.is_object() {
+                return .Err("error: expected object in related posts of '$pid'")
+            }
+            let .Some(rid_v) = r.get_view("_id") else {
+                return .Err("error: missing key '_id' in related post of '$pid'")
+            }
+            if r.get_view("title").is_none() {
+                return .Err("error: missing key 'title' in related post of '$pid'")
+            }
+            let .Some(rtags_v) = r.get_view("tags") else {
+                return .Err("error: missing key 'tags' in related post of '$pid'")
+            }
+            let .Some(rid) = rid_v.as_str() else {
+                return .Err("error: related post '_id' must be a string in '$pid'")
+            }
+            if rid == pid {
+                return .Err("error: post '$pid' recommends itself")
+            }
+            if contains_str(seen_rel, rid) {
+                return .Err("error: post '$pid' recommends '$rid' more than once")
+            }
+            seen_rel.push(rid.clone())
+            if has_posts {
+                let .Some(orig) = posts_by_id.get_view(rid) else {
+                    return .Err("error: related post '$rid' payload does not match input")
+                }
+                if !json_eq(orig, r) {
+                    return .Err("error: related post '$rid' payload does not match input")
+                }
+            }
+            let rtags = match extract_unique_tags(rtags_v, "related post '$rid'") {
+                .Ok(t) => t,
+                .Err(e) => return .Err(e),
+            }
+            for rt in rtags {
+                if contains_str(tags, rt) { total += 1 }
+            }
+        }
+        scores.insert(pid, total)
+    }
+    .Ok(scores)
+}
+
+/// Verifies `out_bytes` against `ref_bytes` (and optional `posts_bytes`), returning the `ok: ...`
+/// summary line or an `error: ...` message.
+pub fn verify_bytes(
+    out_name: str,
+    out_bytes: [u8],
+    ref_bytes: [u8],
+    posts_bytes: Option<[u8]>,
+) -> Result<str, str> {
+    let posts_by_id: Map<str, std.json.Value> = Map.new()
+    let has_posts = false
+    if posts_bytes is .Some(pb) {
+        has_posts = true
+        let pv = std.json.Value.parse_bytes(pb) catch {
+            bad => return .Err("error: invalid posts JSON: ${bad.format_in(pb)}")
+        }
+        let .List { items } = pv else {
+            return .Err("error: posts JSON must be an array")
+        }
+        for i in 0..items.len() {
+            let p = items[i]
+            let .Some(id_v) = p.get_view("_id") else {
+                return .Err("error: missing key '_id' in posts JSON")
+            }
+            let .Some(pid) = id_v.as_str() else {
+                return .Err("error: '_id' must be a string in posts JSON")
+            }
+            posts_by_id.insert(pid, p.clone())
+        }
+    }
+
+    let out_val = std.json.Value.parse_bytes(out_bytes) catch {
+        bad => return .Err("error: invalid output JSON: ${bad.format_in(out_bytes)}")
+    }
+    let ref_val = std.json.Value.parse_bytes(ref_bytes) catch {
+        bad => return .Err("error: invalid reference JSON: ${bad.format_in(ref_bytes)}")
+    }
+
+    let out_scores = match shared_tag_scores(out_val, has_posts, posts_by_id) {
+        .Ok(s) => s,
+        .Err(e) => return .Err(e),
+    }
+
+    let ref_scores: Map<str, u64> = Map.new()
+    let ref_is_output = false
+    match ref_val {
+        .Object { keys, values } => {
+            let n = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                let .Some(exp) = values[i].as_u64() else {
+                    return .Err("error: expected non-negative integer score for '${keys[i]}'")
+                }
+                ref_scores.insert(keys[i].clone(), exp)
+            }
+        }
+        _ => {
+            ref_scores = match shared_tag_scores(ref_val, has_posts, posts_by_id) {
+                .Ok(s) => s,
+                .Err(e) => return .Err(e),
+            }
+            ref_is_output = true
+        }
+    }
+
+    if out_scores.len() != ref_scores.len() {
+        return .Err("error: count mismatch: got ${out_scores.len()}, expected ${ref_scores.len()}")
+    }
+    for pid in ref_scores.keys_view() {
+        let expected = ref_scores.lookup(pid) ?? 0
+        match out_scores.lookup(pid) {
+            .Some(actual) => {
+                if actual != expected {
+                    return .Err("error: post '$pid' shared-tag sum $actual != expected $expected")
+                }
+            }
+            .None => return .Err("error: post '$pid' shared-tag sum None != expected $expected"),
+        }
+    }
+
+    let out_hash = sha256_hex(out_bytes)
+    if ref_is_output {
+        let ref_hash = sha256_hex(ref_bytes)
+        let byte_eq = if out_hash == ref_hash { "byte-exact" } else { "tie-equivalent" }
+        .Ok("ok: $out_name (${out_scores.len()} posts, $byte_eq, sha256=$out_hash)")
+    } else {
+        .Ok("ok: $out_name (${out_scores.len()} posts, exact shared-tag totals, sha256=$out_hash)")
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args = std.os.args()
+        if args.len() < 2 || args.len() > 3 {
+            std.sys.Stdio.eprintln("usage: verify_related_posts <output.json> <reference_or_correct.json> [posts.json]")
+            return 2u8
+        }
+        let out_path = args[0].clone()
+        let ref_path = args[1].clone()
+        let out_name = std.path.file_name(out_path) ?? out_path.clone()
+        try {
+            let out_bytes = std.sys.Fs.read(out_path)?
+            let ref_bytes = std.sys.Fs.read(ref_path)?
+            let posts_buf: Vec<u8> = if args.len() == 3 { std.sys.Fs.read(args[2])? } else { [] }
+            let posts_opt: Option<[u8]> = if args.len() == 3 { .Some(posts_buf) } else { .None }
+            match verify_bytes(out_name, out_bytes, ref_bytes, posts_opt) {
+                .Ok(line) => {
+                    std.sys.Stdio.write_out("$line\n")?
+                    0u8
+                }
+                .Err(msg) => {
+                    std.sys.Stdio.eprintln(msg)
+                    1u8
+                }
+            }
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("verify_related_posts: cannot read $path ($kind)")
+                1u8
+            }
+        }
+    }
+}
+
+test "verify_related_posts: accepts exact, tie-equivalent, and score-map refs; rejects invalid outputs" {
+    let posts = "[{\"_id\":\"p0\",\"title\":\"t0\",\"tags\":[\"a\",\"b\"]},{\"_id\":\"p1\",\"title\":\"t1\",\"tags\":[\"a\"]},{\"_id\":\"p2\",\"title\":\"t2\",\"tags\":[\"b\"]},{\"_id\":\"p3\",\"title\":\"t3\",\"tags\":[\"a\",\"b\"]},{\"_id\":\"p4\",\"title\":\"t4\",\"tags\":[\"c\"]},{\"_id\":\"p5\",\"title\":\"t5\",\"tags\":[\"a\"]}]"
+    let rel_ok = "[{\"_id\":\"p1\",\"title\":\"t1\",\"tags\":[\"a\"]},{\"_id\":\"p2\",\"title\":\"t2\",\"tags\":[\"b\"]},{\"_id\":\"p3\",\"title\":\"t3\",\"tags\":[\"a\",\"b\"]},{\"_id\":\"p4\",\"title\":\"t4\",\"tags\":[\"c\"]},{\"_id\":\"p5\",\"title\":\"t5\",\"tags\":[\"a\"]}]"
+    let rel_reordered = "[{\"title\":\"t5\",\"tags\":[\"a\"],\"_id\":\"p5\"},{\"_id\":\"p2\",\"title\":\"t2\",\"tags\":[\"b\"]},{\"_id\":\"p3\",\"title\":\"t3\",\"tags\":[\"a\",\"b\"]},{\"_id\":\"p4\",\"title\":\"t4\",\"tags\":[\"c\"]},{\"_id\":\"p1\",\"title\":\"t1\",\"tags\":[\"a\"]}]"
+    let out_ok = "[{\"_id\":\"p0\",\"tags\":[\"a\",\"b\"],\"related\":$rel_ok}]"
+    let out_tie = "[{\"_id\":\"p0\",\"tags\":[\"a\",\"b\"],\"related\":$rel_reordered}]"
+    let correct = "{\"p0\": 5}"
+
+    let .Ok(m1) = verify_bytes("out.json", out_ok, out_ok, .Some(posts)) else { assert false; return }
+    assert m1.contains("1 posts, byte-exact, sha256=")
+    let .Ok(m2) = verify_bytes("out.json", out_tie, out_ok, .Some(posts)) else { assert false; return }
+    assert m2.contains("1 posts, tie-equivalent, sha256=")
+    let .Ok(m3) = verify_bytes("out.json", out_ok, correct, .None) else { assert false; return }
+    assert m3.contains("1 posts, exact shared-tag totals, sha256=")
+
+    // Self-recommendation, duplicate, wrong count, payload mismatch (extra key), wrong score.
+    let self_ref = "[{\"_id\":\"p0\",\"tags\":[\"a\"],\"related\":[{\"_id\":\"p0\",\"title\":\"t0\",\"tags\":[\"a\",\"b\"]},{\"_id\":\"p2\",\"title\":\"t2\",\"tags\":[\"b\"]},{\"_id\":\"p3\",\"title\":\"t3\",\"tags\":[\"a\",\"b\"]},{\"_id\":\"p4\",\"title\":\"t4\",\"tags\":[\"c\"]},{\"_id\":\"p5\",\"title\":\"t5\",\"tags\":[\"a\"]}]}]"
+    assert verify_bytes("out.json", self_ref, correct, .None) is .Err(_)
+    let dup_ref = "[{\"_id\":\"p0\",\"tags\":[\"a\"],\"related\":[{\"_id\":\"p1\",\"title\":\"t1\",\"tags\":[\"a\"]},{\"_id\":\"p1\",\"title\":\"t1\",\"tags\":[\"a\"]},{\"_id\":\"p3\",\"title\":\"t3\",\"tags\":[\"a\",\"b\"]},{\"_id\":\"p4\",\"title\":\"t4\",\"tags\":[\"c\"]},{\"_id\":\"p5\",\"title\":\"t5\",\"tags\":[\"a\"]}]}]"
+    assert verify_bytes("out.json", dup_ref, correct, .None) is .Err(_)
+    let short_ref = "[{\"_id\":\"p0\",\"tags\":[\"a\"],\"related\":[]}]"
+    assert verify_bytes("out.json", short_ref, correct, .None) is .Err(_)
+    let extra_key = "[{\"_id\":\"p0\",\"tags\":[\"a\",\"b\"],\"related\":[{\"_id\":\"p1\",\"title\":\"t1\",\"tags\":[\"a\"],\"x\":1},{\"_id\":\"p2\",\"title\":\"t2\",\"tags\":[\"b\"]},{\"_id\":\"p3\",\"title\":\"t3\",\"tags\":[\"a\",\"b\"]},{\"_id\":\"p4\",\"title\":\"t4\",\"tags\":[\"c\"]},{\"_id\":\"p5\",\"title\":\"t5\",\"tags\":[\"a\"]}]}]"
+    assert verify_bytes("out.json", extra_key, correct, .Some(posts)) is .Err(_)
+    assert verify_bytes("out.json", out_ok, "{\"p0\": 4}", .None) is .Err(_)
+    assert verify_bytes("out.json", out_ok, "{\"p0\": 5, \"p1\": 0}", .None) is .Err(_)
+}

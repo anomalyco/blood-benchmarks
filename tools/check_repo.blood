@@ -1,0 +1,410 @@
+/// Pure-Blood repository checks replacing inline Python in CI:
+///   - `json [DIR]`    strictly parses every `*.json` file under `DIR` (default `results`)
+///   - `sources [DIR]` verifies zero non-comment `unsafe` tokens and audits `ffi:` manifests under
+///                     `DIR` (default `benches`)
+///   - `all`           runs both `json results` and `sources benches`
+namespace tools.check_repo
+
+priv const ALLOWED_FFI_SUITES: [str; 2] = ["order-book", "scheduler"]
+
+priv fn is_ident_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+priv fn is_ascii_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0x0bu8 || b == 0x0cu8
+}
+
+/// Strips `//` line comments and nested `/* ... */` block comments while preserving string literals
+/// and newlines, matching `harness/gen_site.py`'s `strip_blood_comments`.
+pub fn strip_blood_comments(raw: [u8]) -> Vec<u8> {
+    let n = raw.len()
+    let out = Vec.with_capacity<u8>(n)
+    let i: u64 = 0
+    let depth: u64 = 0
+    let in_str = false
+    while i < n {
+        let ch = raw[i]
+        let has_next = i + 1 < n
+        let nxt: u8 = if has_next { raw[i + 1] } else { 0 }
+        if in_str {
+            out.push(ch)
+            if ch == '\\' && has_next {
+                out.push(nxt)
+                i += 2
+                continue
+            }
+            if ch == '"' { in_str = false }
+            i += 1
+            continue
+        }
+        if depth > 0 {
+            if ch == '/' && has_next && nxt == '*' {
+                depth += 1
+                i += 2
+            } else if ch == '*' && has_next && nxt == '/' {
+                depth -= 1
+                i += 2
+            } else if ch == '\n' {
+                out.push('\n')
+                i += 1
+            } else {
+                out.push(' ')
+                i += 1
+            }
+            continue
+        }
+        if ch == '"' {
+            in_str = true
+            out.push(ch)
+            i += 1
+        } else if ch == '/' && has_next && nxt == '/' {
+            while i < n && raw[i] != '\n' { i += 1 }
+        } else if ch == '/' && has_next && nxt == '*' {
+            depth = 1
+            i += 2
+        } else {
+            out.push(ch)
+            i += 1
+        }
+    }
+    out
+}
+
+priv fn matches_at(buf: [u8], at: u64, word: str) -> bool {
+    let m = word.len()
+    if at + m > buf.len() { return false }
+    for k in 0..m {
+        if buf[at + k] != word.byte(k) { return false }
+    }
+    true
+}
+
+priv fn skip_ws(buf: [u8], start: u64) -> u64 {
+    let i = start
+    while i < buf.len() && is_ascii_ws(buf[i]) { i += 1 }
+    i
+}
+
+/// Counts whole-word `unsafe` tokens in comment-stripped Blood source bytes.
+pub fn count_unsafe_tokens(code: [u8]) -> u64 {
+    let n = code.len()
+    let hits: u64 = 0
+    let i: u64 = 0
+    while i + 6 <= n {
+        if matches_at(code, i, "unsafe") {
+            let left_ok = i == 0 || !is_ident_byte(code[i - 1])
+            let right_ok = i + 6 == n || !is_ident_byte(code[i + 6])
+            if left_ok && right_ok {
+                hits += 1
+                i += 6
+                continue
+            }
+        }
+        i += 1
+    }
+    hits
+}
+
+/// Whether `code[at..]` is an empty `ffi:` value (`Ffi {}`, `None`, `.None`, `None {}`, `.None {}`).
+priv fn is_empty_ffi_value(code: [u8], start: u64) -> bool {
+    let i = skip_ws(code, start)
+    if matches_at(code, i, "Ffi") && (i + 3 == code.len() || !is_ident_byte(code[i + 3])) {
+        let j = skip_ws(code, i + 3)
+        if j < code.len() && code[j] == '{' {
+            let k = skip_ws(code, j + 1)
+            return k < code.len() && code[k] == '}'
+        }
+        return false
+    }
+    let p = if i < code.len() && code[i] == '.' { i + 1 } else { i }
+    if matches_at(code, p, "None") && (p + 4 == code.len() || !is_ident_byte(code[p + 4])) {
+        let j = skip_ws(code, p + 4)
+        if j < code.len() && code[j] == '{' {
+            let k = skip_ws(code, j + 1)
+            return k < code.len() && code[k] == '}'
+        }
+        return true
+    }
+    false
+}
+
+/// Whether a comment-stripped `package.blood` declares a non-empty `ffi:` field.
+pub fn manifest_has_nonempty_ffi(code: [u8]) -> bool {
+    let n = code.len()
+    let i: u64 = 0
+    while i + 3 <= n {
+        if matches_at(code, i, "ffi") {
+            let left_ok = i == 0 || !is_ident_byte(code[i - 1])
+            let right_ok = i + 3 == n || !is_ident_byte(code[i + 3])
+            if left_ok && right_ok {
+                let j = skip_ws(code, i + 3)
+                if j < n && code[j] == ':' && !is_empty_ffi_value(code, j + 1) {
+                    return true
+                }
+            }
+        }
+        i += 1
+    }
+    false
+}
+
+/// Strictly validates every `*.json` file under `dir` (UTF-8, RFC 8259, no NaN/Infinity/trailing
+/// tokens) and returns `(message, ok)`.
+pub fn check_json_dir(dir: str) -> (str, bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let walked = std.fs_ops.walk_dir_report(dir)?
+    if !walked.skipped.is_empty() {
+        let msg = "error: could not read directory entries under $dir:\n"
+        for s in walked.skipped { msg.push("  $s\n") }
+        return (msg, false)
+    }
+    let files: Vec<str> = []
+    for entry in walked.entries {
+        if !entry.is_dir && entry.path.ends_with(".json") {
+            files.push(entry.path.clone())
+        }
+    }
+    files.sort()
+    if files.is_empty() {
+        return ("error: no JSON receipts found under $dir/\n", false)
+    }
+    let doc = std.json.Doc.new()
+    let errors = ""
+    for path in files {
+        let bytes = std.sys.Fs.read(path)?
+        doc.parse_bytes_into(bytes) catch {
+            bad => errors.push("error: invalid JSON in $path: ${bad.format_in(bytes)}\n")
+        }
+    }
+    if !errors.is_empty() {
+        return (errors, false)
+    }
+    ("Validated ${files.len()} JSON receipts.\n", true)
+}
+
+priv fn is_allowed_ffi_suite(suite: str) -> bool {
+    for name in ALLOWED_FFI_SUITES {
+        if name == suite { return true }
+    }
+    false
+}
+
+/// Scans `benches_dir/<suite>/**/*.blood` for non-comment `unsafe` tokens and non-empty `ffi:`
+/// manifests outside `ALLOWED_FFI_SUITES`. Returns `(message, ok)`.
+pub fn check_sources_dir(benches_dir: str) -> (str, bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let suites: Vec<str> = []
+    for entry in std.sys.Fs.list(benches_dir)? {
+        if entry.kind == .Dir { suites.push(entry.name.clone()) }
+    }
+    suites.sort()
+
+    let bad_unsafe: Vec<str> = []
+    let bad_ffi: Vec<str> = []
+    let ffi_pkgs: Vec<str> = []
+    let total_files: u64 = 0
+
+    for suite in suites {
+        let suite_dir = std.path.join(benches_dir, suite)
+        let walked = std.fs_ops.walk_dir_report(suite_dir)?
+        if !walked.skipped.is_empty() {
+            let msg = "error: could not read directory entries under $suite_dir:\n"
+            for s in walked.skipped { msg.push("  $s\n") }
+            return (msg, false)
+        }
+        let blood_files: Vec<str> = []
+        for entry in walked.entries {
+            if !entry.is_dir && entry.path.ends_with(".blood") {
+                blood_files.push(entry.path.clone())
+            }
+        }
+        blood_files.sort()
+
+        let suite_unsafe: u64 = 0
+        let suite_ffi: Vec<str> = []
+        for path in blood_files {
+            let name = std.path.file_name(path) ?? ""
+            let raw = std.sys.Fs.read(path)?
+            let code = strip_blood_comments(raw)
+            suite_unsafe += count_unsafe_tokens(code)
+            if name == "package.blood" {
+                if manifest_has_nonempty_ffi(code) {
+                    suite_ffi.push(path.clone())
+                    ffi_pkgs.push(path.clone())
+                }
+            } else if name != "workspace.blood" {
+                total_files += 1
+            }
+        }
+        if suite_unsafe > 0 {
+            bad_unsafe.push("$benches_dir/$suite: $suite_unsafe")
+        }
+        if !suite_ffi.is_empty() && !is_allowed_ffi_suite(suite) {
+            bad_ffi.push("$benches_dir/$suite: ${std.text.join(suite_ffi, ", ")}")
+        }
+    }
+
+    if !bad_unsafe.is_empty() || !bad_ffi.is_empty() {
+        let msg = ""
+        if !bad_unsafe.is_empty() {
+            msg.push("Unexpected unsafe keyword in $benches_dir/:\n")
+            for line in bad_unsafe { msg.push("  $line\n") }
+        }
+        if !bad_ffi.is_empty() {
+            msg.push("Unexpected non-empty ffi: declaration in package.blood:\n")
+            for line in bad_ffi { msg.push("  $line\n") }
+        }
+        return (msg, false)
+    }
+
+    let joined = std.text.join(ffi_pkgs, ", ")
+    (
+        "Verified 0 non-comment unsafe tokens across $total_files $benches_dir/**/*.blood files (${ffi_pkgs.len()} allowlisted ffi: manifests: [$joined]).\n",
+        true,
+    )
+}
+
+priv fn emit_result(msg: str, ok: bool) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if ok {
+        std.sys.Stdio.write_out(msg)?
+    } else {
+        std.sys.Stdio.write_err_bytes(msg)?
+    }
+    ok
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args = std.os.args()
+        if args.is_empty() {
+            std.sys.Stdio.eprintln("usage: check_repo <json [DIR] | sources [DIR] | all>")
+            return 2u8
+        }
+        try {
+            match args[0] {
+                "json" => {
+                    let dir = if args.len() == 2 { args[1].clone() } else if args.len() == 1 { "results" } else {
+                        std.sys.Stdio.eprintln("usage: check_repo json [DIR]")
+                        return 2u8
+                    }
+                    let (msg, ok) = check_json_dir(dir)?
+                    if emit_result(msg, ok)? { 0u8 } else { 1u8 }
+                }
+                "sources" => {
+                    let dir = if args.len() == 2 { args[1].clone() } else if args.len() == 1 { "benches" } else {
+                        std.sys.Stdio.eprintln("usage: check_repo sources [DIR]")
+                        return 2u8
+                    }
+                    let (msg, ok) = check_sources_dir(dir)?
+                    if emit_result(msg, ok)? { 0u8 } else { 1u8 }
+                }
+                "all" => {
+                    if args.len() != 1 {
+                        std.sys.Stdio.eprintln("usage: check_repo all")
+                        return 2u8
+                    }
+                    let (jmsg, jok) = check_json_dir("results")?
+                    let _ = emit_result(jmsg, jok)?
+                    let (smsg, sok) = check_sources_dir("benches")?
+                    let _ = emit_result(smsg, sok)?
+                    if jok && sok { 0u8 } else { 1u8 }
+                }
+                _ => {
+                    std.sys.Stdio.eprintln("usage: check_repo <json [DIR] | sources [DIR] | all>")
+                    2u8
+                }
+            }
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("check_repo: cannot read $path ($kind)")
+                1u8
+            }
+        }
+    }
+}
+
+test "check_repo: comment stripping and unsafe token counting" {
+    let sample = "// unsafe\n/* unsafe /* nested unsafe */ still unsafe */\nlet unsafe_ok = 1\nlet x = \"// still string\"\n"
+    let stripped = strip_blood_comments(sample)
+    assert count_unsafe_tokens(stripped) == 0
+
+    let with_unsafe = "let s = \"a\\\"b\" // ignored\nunsafe { 1 }\n"
+    assert count_unsafe_tokens(strip_blood_comments(with_unsafe)) == 1
+    assert count_unsafe_tokens(strip_blood_comments("let s = \"unsafe\"")) == 1
+    assert count_unsafe_tokens(strip_blood_comments("my_unsafe + unsafe2")) == 0
+}
+
+test "check_repo: manifest ffi detection ignores empty and allow_ffi" {
+    for empty in [
+        "Package { name: \"a\" }",
+        "Package { name: \"a\", ffi: Ffi {} }",
+        "Package { name: \"a\", ffi : Ffi {  } }",
+        "Package { name: \"a\", ffi: .None }",
+        "Package { name: \"a\", ffi: None }",
+        "Package { name: \"a\", ffi: .None {} }",
+        "Package { name: \"a\", deps: [Dep { name: \"x\", allow_ffi: true }] }",
+        "Package { name: \"a\" } // ffi: Ffi { symbols: [\"x\"] }",
+    ] {
+        assert !manifest_has_nonempty_ffi(strip_blood_comments(empty))
+    }
+    for nonempty in [
+        "Package { name: \"a\", ffi: Ffi { symbols: [\"clock_gettime\"] } }",
+        "Package { name: \"a\", ffi: .Some { value: Ffi { symbols: [\"ob_*\"] } } }",
+        "Package { name: \"a\", ffi : Ffi { common: Link {} } }",
+        "Package { name: \"a\", ffi: NoneExtra }",
+    ] {
+        assert manifest_has_nonempty_ffi(strip_blood_comments(nonempty))
+    }
+}
+
+test "check_repo: json check rejects empty, malformed, NaN, Infinity, and trailing data" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("bb-check-json")?
+        let root = tmp.path()
+        defer { tmp.close() ?? () }
+
+        let (_, empty_ok) = check_json_dir(root)?
+        assert !empty_ok
+
+        std.sys.Fs.make_dir_all("$root/v1")?
+        std.sys.write_text("$root/v1/good.json", "{\"a\": [1, 2.5, true, null, \"ok\"]}\n")?
+        let (msg, ok) = check_json_dir(root)?
+        assert ok && msg == "Validated 1 JSON receipts.\n"
+
+        for bad in ["{", "{\"x\": NaN}", "{\"x\": Infinity}", "{\"x\": -Infinity}", "{} {}", ""] {
+            std.sys.write_text("$root/v1/bad.json", bad)?
+            let (_, bad_ok) = check_json_dir(root)?
+            assert !bad_ok
+        }
+        std.sys.Fs.write("$root/v1/bad.json", [0x22u8, 0xffu8, 0x22u8])?
+        let (_, utf8_ok) = check_json_dir(root)?
+        assert !utf8_ok
+    }
+}
+
+test "check_repo: sources check enforces allowlist and excludes manifests from file count" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("bb-check-src")?
+        let root = tmp.path()
+        defer { tmp.close() ?? () }
+
+        std.sys.Fs.make_dir_all("$root/order-book/blood")?
+        std.sys.Fs.make_dir_all("$root/demo/blood")?
+        std.sys.write_text("$root/order-book/workspace.blood", "Workspace { members: [\"blood\"] }\n")?
+        std.sys.write_text("$root/order-book/blood/package.blood", "Package { name: \"ob\", ffi: Ffi { symbols: [\"x\"] } }\n")?
+        std.sys.write_text("$root/order-book/blood/main.blood", "// unsafe in comment\npub fn a() {}\n")?
+        std.sys.write_text("$root/demo/blood/package.blood", "Package { name: \"demo\", ffi: Ffi {} }\n")?
+        std.sys.write_text("$root/demo/blood/main.blood", "pub fn b() {}\n")?
+
+        let (msg, ok) = check_sources_dir(root)?
+        assert ok && msg.contains("across 2 ") && msg.contains("(1 allowlisted ffi: manifests:")
+
+        std.sys.write_text("$root/demo/blood/package.blood", "Package { name: \"demo\", ffi: Ffi { symbols: [\"y\"] } }\n")?
+        let (fmsg, fok) = check_sources_dir(root)?
+        assert !fok && fmsg.contains("Unexpected non-empty ffi:")
+
+        std.sys.write_text("$root/demo/blood/package.blood", "Package { name: \"demo\" }\n")?
+        std.sys.write_text("$root/demo/blood/main.blood", "pub fn b() { unsafe {} }\n")?
+        let (umsg, uok) = check_sources_dir(root)?
+        assert !uok && umsg.contains("Unexpected unsafe keyword")
+    }
+}

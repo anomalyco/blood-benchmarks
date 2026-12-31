@@ -74,38 +74,43 @@ fetch_checked "rust_1.85.0_README.md" "https://raw.githubusercontent.com/rust-la
 fetch_checked "cm_spec_0.31.2.json" "https://spec.commonmark.org/0.31.2/spec.json" "d431b29d97b6f73e69d547109cf5081578fac931e72afe95639ebe766c1b2a20"
 cp "$RAW_DIR/cm_spec_0.31.2.json" "$DATA_DIR/cm_spec_0.31.2.json"
 
-python3 - "$RAW_DIR" "$DATA_DIR" <<'PY'
-import pathlib, sys
-raw, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-cm = (raw / "cm_spec_0.31.2.txt").read_bytes()
-(out / "cm_spec_20x.md").write_bytes(b"\n".join([cm] * 20))
-gfm = (raw / "gfm_spec_0.29.0.gfm.14.txt").read_bytes()
-(out / "gfm_spec_16x.md").write_bytes(b"\n".join([gfm] * 16))
-names = [
-    "rust_1.85.0_RELEASES.md",
-    "node_v22.14.0_CHANGELOG_V22.md",
-    "node_v22.14.0_CHANGELOG_V20.md",
-    "cargo_0.86.0_CHANGELOG.md",
-    "node_v22.14.0_fs.md",
-    "ruff_0.9.7_CHANGELOG.md",
-    "gfm_spec_0.29.0.gfm.14.txt",
-    "cm_spec_0.31.2.txt",
-    "node_v22.14.0_crypto.md",
-    "node_v22.14.0_stream.md",
-    "ripgrep_14.1.1_CHANGELOG.md",
-    "ripgrep_14.1.1_GUIDE.md",
-    "md4c_v0.6.0_README.md",
-    "pulldown_0.13.6_README.md",
-    "rust_1.85.0_README.md",
-]
-parts = []
-for n in names:
-    b = (raw / n).read_bytes()
-    if not b.endswith(b"\n"):
-        b += b"\n"
-    parts.append(b)
-(out / "real_docs.md").write_bytes(b"\n".join(parts))
-PY
+repeat_file_nl() {
+    rf_src="$1"; rf_n="$2"; rf_dst="$3"; rf_i=1
+    : > "$rf_dst"
+    while [ "$rf_i" -le "$rf_n" ]; do
+        if [ "$rf_i" -gt 1 ]; then printf '\n' >> "$rf_dst"; fi
+        cat "$rf_src" >> "$rf_dst"
+        rf_i=$((rf_i + 1))
+    done
+}
+repeat_file_nl "$RAW_DIR/cm_spec_0.31.2.txt" 20 "$DATA_DIR/cm_spec_20x.md"
+repeat_file_nl "$RAW_DIR/gfm_spec_0.29.0.gfm.14.txt" 16 "$DATA_DIR/gfm_spec_16x.md"
+: > "$DATA_DIR/real_docs.md"
+first_doc=1
+for n in \
+    rust_1.85.0_RELEASES.md \
+    node_v22.14.0_CHANGELOG_V22.md \
+    node_v22.14.0_CHANGELOG_V20.md \
+    cargo_0.86.0_CHANGELOG.md \
+    node_v22.14.0_fs.md \
+    ruff_0.9.7_CHANGELOG.md \
+    gfm_spec_0.29.0.gfm.14.txt \
+    cm_spec_0.31.2.txt \
+    node_v22.14.0_crypto.md \
+    node_v22.14.0_stream.md \
+    ripgrep_14.1.1_CHANGELOG.md \
+    ripgrep_14.1.1_GUIDE.md \
+    md4c_v0.6.0_README.md \
+    pulldown_0.13.6_README.md \
+    rust_1.85.0_README.md
+do
+    if [ "$first_doc" -eq 0 ]; then printf '\n' >> "$DATA_DIR/real_docs.md"; fi
+    first_doc=0
+    cat "$RAW_DIR/$n" >> "$DATA_DIR/real_docs.md"
+    if [ ! -s "$RAW_DIR/$n" ] || [ "$(tail -c 1 "$RAW_DIR/$n" | wc -l | tr -d ' ')" -eq 0 ]; then
+        printf '\n' >> "$DATA_DIR/real_docs.md"
+    fi
+done
 
 echo "==> [2/4] Building Blood harness and C/Rust rivals (x86-64-v3)..."
 if [ ! -d "$BUILD_DIR/vendor/md4c" ]; then

@@ -96,7 +96,7 @@ clone_pin mimalloc               https://github.com/microsoft/mimalloc.git      
 
 echo "==> Generating and verifying pinned benchmark fixtures"
 if [ ! -s data/generated/bench_1mb.json ]; then
-  python3 data/gen_json.py data/generated/bench_1mb.json
+  "${TOOLS_BLOOD:-$BLOOD_BIN}" run "$SCRIPT_DIR/../../tools/gen_ts_json.blood" -- data/generated/bench_1mb.json
 fi
 if [ ! -s data/generated/bench_c.c ] || [ ! -s data/generated/bench_js.js ]; then
   python3 data/build_corpus.py --ref "$TS_REF" --fetch --out data/generated

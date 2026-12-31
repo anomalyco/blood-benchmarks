@@ -631,7 +631,7 @@ fn insert_top5(mut top_c: [u8; 5], mut top_i: [u32; 5], count: u8, idx: u32) {
 
 /// Caveat: `top_i` starts zero-initialized and slots update only when `count > 0`.
 /// If fewer than 5 other posts share a tag with a post, remaining slots stay `0`,
-/// so post 0 can recommend itself (matching upstream; flagged by `verify.py`).
+/// so post 0 can recommend itself (matching upstream; flagged by `tools/verify_related_posts.blood`).
 @inline
 fn scan_top5_and_clear(mut cslice: [u8], padded: u64, mut out_ids: [u32], base: u64) {
     let zero = std.simd.u8x32.splat(0u8)
