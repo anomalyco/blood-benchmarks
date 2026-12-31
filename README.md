@@ -2,7 +2,7 @@
 
 Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Zig across classic language leaderboards, libraries, and CLI tools — including honest losses and noise disclosures.
 
-- **Compiler pin:** [`workspace.blood`](workspace.blood) (`toolchain: "0.0.26"`); **displayed receipts:** `results/v0.0.17/` (pre-launch captures; `v0.0.26` reruns in progress). `v0.0.19` is the first public `anomalyco/blood` release tarball.
+- **Compiler pin:** [`workspace.blood`](workspace.blood) (`toolchain: "0.0.29"`); **displayed receipts:** `results/v0.0.17/` (pre-launch captures; `v0.0.29` reruns in progress). `v0.0.19` is the first public `anomalyco/blood` release tarball.
 - **Compiler optimization:** As of Blood `v0.0.15` (`#7875`), plain `blood --release` defaults to LLVM `-O3` (matching `rustc --release` / `clang -O3`; `v0.0.13`–`v0.0.14` defaulted to `-O1` via `#4735`), while `blood --release --lto=thin` adds ThinLTO at `-O3`.
 - **Fairness contract:** [METHODOLOGY.md](METHODOLOGY.md).
 - **Interactive showcase:** [`site/index.html`](site/index.html) (dark mode, zero external dependencies).
@@ -178,7 +178,7 @@ blood-benchmarks/
 
 ## Quickstart: Verify & Reproduce
 
-> **Toolchain note:** [`workspace.blood`](workspace.blood) pins `toolchain: "0.0.26"` (the [`anomalyco/blood` `v0.0.26`](https://github.com/anomalyco/blood/releases/tag/v0.0.26) public release tarball). The pure-Blood checks and Steps 2-3 require `blood` and `clang` (plus `jq` for `benches/lossless/verify.sh` and `BLOOD_SRC` for repository-backed suites); the remaining `harness/*.py` scripts require Python 3.11+ while they are migrated to Blood.
+> **Toolchain note:** [`workspace.blood`](workspace.blood) pins `toolchain: "0.0.29"` (the [`anomalyco/blood` `v0.0.29`](https://github.com/anomalyco/blood/releases/tag/v0.0.29) public release tarball). The pure-Blood checks and Steps 2-3 require `blood` and `clang` (plus `jq` for `benches/lossless/verify.sh` and `BLOOD_SRC` for repository-backed suites); the remaining `harness/*.py` scripts require Python 3.11+ while they are migrated to Blood.
 
 ### 1. Verify committed receipts, charts, and site
 

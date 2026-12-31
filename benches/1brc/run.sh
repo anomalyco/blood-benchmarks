@@ -13,7 +13,7 @@
 #   BLOOD_CPU=x86-64-v3                (target CPU)
 #   BLOOD_JOBS=3                       (parallel Blood compiler jobs)
 #   MAX_LOAD=0.5                       (primary bbench --max-load threshold)
-#   MAX_LOAD_FALLBACK=2.0              (fallback if host load exceeds MAX_LOAD)
+#   MAX_LOAD_FALLBACK=0.5              (fallback if host load exceeds MAX_LOAD; 0.5 fails closed)
 #   PIN_CPU=2                          (CPU core for 1T taskset pinning)
 #   SKIP_1B=0                          (set to 1 to skip generating/timing the 12.85 GiB 1B file)
 #   KEEP_DATA=0                        (set to 1 to keep generated measurements_*.txt files)
@@ -33,7 +33,7 @@ export BLOOD_CPU=${BLOOD_CPU:-x86-64-v3}
 export BLOOD_JOBS=${BLOOD_JOBS:-3}
 
 MAX_LOAD=${MAX_LOAD:-0.5}
-MAX_LOAD_FALLBACK=${MAX_LOAD_FALLBACK:-2.0}
+MAX_LOAD_FALLBACK=${MAX_LOAD_FALLBACK:-0.5}
 PIN_CPU=${PIN_CPU:-2}
 SKIP_1B=${SKIP_1B:-0}
 KEEP_DATA=${KEEP_DATA:-0}

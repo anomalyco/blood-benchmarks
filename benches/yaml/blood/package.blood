@@ -1,4 +1,5 @@
 Package {
     name: "yamlbench"
     src: "."
+    deps: [Dep { name: "yaml" }]
 }

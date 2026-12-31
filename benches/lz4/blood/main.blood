@@ -92,7 +92,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         for it: u64 in 0u64..iters {
             out_total = 0u64
             for i: u64 in 0u64..files.len() {
-                let w = try { lz4.compress_block_slice(files[i].view_of(), mut out_buf.slice_mut(0u64, cap), mut sc)? } catch { _ => return 4u8 }
+                let w = try { lz4.compress_block_slice(files[i].view_of(), mut sc, mut out_buf.slice_mut(0u64, cap))? } catch { _ => return 4u8 }
                 out_total += w
                 if it == 0u64 && dump != "-" {
                     let dv: Vec<u8> = Vec.with_capacity_u8(w)
@@ -111,13 +111,13 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         let sc = lz4.CompressScratch.new()
         let cap = lz4.compress_bound(max_in) + 65_536u64
         let out_vec: Vec<u8> = Vec.filled<u8>(cap, 1u8)
-        let opts = lz4.FrameOptions.default()
+        let opts = lz4.FrameOptions {}
         let out_total: u64 = 0u64
         for it: u64 in 0u64..iters {
             out_total = 0u64
             for i: u64 in 0u64..files.len() {
                 out_vec.clear()
-                let w = lz4.compress_frame_with_scratch_into(files[i].view_of(), opts, mut sc, mut out_vec)
+                let w = lz4.compress_frame_with_scratch_into(files[i].view_of(), mut sc, mut out_vec, opts)
                 out_total += w
                 if it == 0u64 && dump != "-" {
                     let _ = try { std.sys.Fs.write("${dump}/f${i}.lz4", out_vec.clone())? } catch { _ => return 5u8 }

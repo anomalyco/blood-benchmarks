@@ -1,4 +1,5 @@
 Package {
     name: "lz4bench"
     src: "."
+    deps: [Dep { name: "lz4" }]
 }

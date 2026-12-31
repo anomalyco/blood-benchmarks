@@ -58,7 +58,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
             let want: u64 = sizes[i]
             if mode == "d_reuse" {
                 out.clear()
-                let w: u64 = try { brotli.decompress_into(comp[i].view_of(), mut out, want)? } catch { _ => return 6u8 }
+                let w: u64 = try { brotli.decompress_into(comp[i].view_of(), want, mut out)? } catch { _ => return 6u8 }
                 if w != want { return 7u8 }
                 out_total += w
                 if it == 0u64 { digest = fnv1a_bytes(digest, out.view_of()) }

@@ -2,7 +2,7 @@
 # POSIX sh runner for the markdown benchmark suite (pkg/md vs md4c, pulldown-cmark, comrak).
 #
 # Required:
-#   BLOOD_REPO=/path/to/blood   Checkout containing std/, pkg/ansi/, pkg/md/
+#   BLOOD_REPO=/path/to/blood   Checkout containing std/, pkg/ansi/, pkg/html/, pkg/md/
 #                                       at commit d55636d4ce536d48b0efaa3c3886f1fe924b7641.
 # Optional:
 #   BLOOD_BIN=blood                     Blood compiler binary (tested with blood 0.0.13)
@@ -10,6 +10,8 @@
 #   CC=clang-23                         C compiler for md4c
 #   PIN_CPU=2                           CPU core for taskset -c
 #   RUNS=10 WARMUP=3                    bbench sample counts
+#   MAX_LOAD=0.5                        primary bbench --max-load threshold
+#   MAX_LOAD_FALLBACK=0.5               fallback if host load exceeds MAX_LOAD (0.5 fails closed)
 set -eu
 
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -19,6 +21,8 @@ CC=${CC:-clang-23}
 PIN_CPU=${PIN_CPU:-2}
 RUNS=${RUNS:-10}
 WARMUP=${WARMUP:-3}
+MAX_LOAD=${MAX_LOAD:-0.5}
+MAX_LOAD_FALLBACK=${MAX_LOAD_FALLBACK:-0.5}
 OUT_DIR=${OUT_DIR:-"$DIR/out"}
 BUILD_DIR=${BUILD_DIR:-"$DIR/build"}
 DATA_DIR=${DATA_DIR:-"$DIR/data/generated"}
@@ -27,7 +31,7 @@ DB_DIR=${DB_DIR:-"$DIR/.blood-db-markdown"}
 RUNS_DIR="$OUT_DIR/runs"
 
 if [ -z "${BLOOD_REPO:-}" ] || [ ! -d "$BLOOD_REPO/pkg/md" ]; then
-    echo "error: set BLOOD_REPO to a blood checkout containing std/, pkg/ansi/, pkg/md/" >&2
+    echo "error: set BLOOD_REPO to a blood checkout containing std/, pkg/ansi/, pkg/html/, pkg/md/" >&2
     exit 2
 fi
 
@@ -132,11 +136,12 @@ rm -rf "$WS_DIR" "$DB_DIR"
 mkdir -p "$WS_DIR/pkg"
 cp -a "$BLOOD_REPO/std" "$WS_DIR/std"
 cp -a "$BLOOD_REPO/pkg/ansi" "$WS_DIR/pkg/ansi"
+cp -a "$BLOOD_REPO/pkg/html" "$WS_DIR/pkg/html"
 cp -a "$BLOOD_REPO/pkg/md" "$WS_DIR/pkg/md"
 cp -a "$DIR/blood" "$WS_DIR/md_bench"
 cat > "$WS_DIR/workspace.blood" <<'EOF'
 Workspace {
-    members: ["std", "pkg/ansi", "pkg/md", "md_bench"]
+    members: ["std", "pkg/ansi", "pkg/html", "pkg/md", "md_bench"]
 }
 EOF
 (
@@ -163,12 +168,12 @@ python3 "$DIR/data/verify.py" "$OUT_DIR" "$DATA_DIR"
 echo "==> [4/4] Running bbench (order=abba, runs=$RUNS, warmup=$WARMUP, pin=$PIN_CPU)..."
 run_bb() {
     name="$1"; shift
-    if taskset -c "$PIN_CPU" "$BBENCH_BIN" --hw --lock --order abba --runs "$RUNS" --warmup "$WARMUP" --max-load 0.5 --json "$RUNS_DIR/${name}.json" --markdown "$RUNS_DIR/${name}.md" "$@"; then
+    if taskset -c "$PIN_CPU" "$BBENCH_BIN" --hw --lock --order abba --runs "$RUNS" --warmup "$WARMUP" --max-load "$MAX_LOAD" --json "$RUNS_DIR/${name}.json" --markdown "$RUNS_DIR/${name}.md" "$@"; then
         :
     else
         rc=$?
-        if [ "$rc" -eq 2 ]; then
-            taskset -c "$PIN_CPU" "$BBENCH_BIN" --hw --lock --order abba --runs "$RUNS" --warmup "$WARMUP" --max-load 2.0 --json "$RUNS_DIR/${name}.json" --markdown "$RUNS_DIR/${name}.md" "$@"
+        if [ "$rc" -eq 2 ] && [ "$MAX_LOAD_FALLBACK" != "$MAX_LOAD" ]; then
+            taskset -c "$PIN_CPU" "$BBENCH_BIN" --hw --lock --order abba --runs "$RUNS" --warmup "$WARMUP" --max-load "$MAX_LOAD_FALLBACK" --json "$RUNS_DIR/${name}.json" --markdown "$RUNS_DIR/${name}.md" "$@"
         else
             exit "$rc"
         fi

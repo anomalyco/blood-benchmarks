@@ -5,7 +5,7 @@
 #   BLOOD_REPO   Path to an anomalyco/blood checkout at commit
 #                d55636d4ce536d48b0efaa3c3886f1fe924b7641 (providing std/ and pkg/).
 # Optional env:
-#   BLOOD        Path to blood-0.0.13 binary (default: blood)
+#   BLOOD        Path to blood binary (default: blood)
 #   BBENCH       Path to bbench binary (default: bbench)
 #   WORK_DIR     Scratch directory for builds and corpus (default: ./out)
 #   MAX_LOAD     bbench --max-load threshold (default: 0.5)
@@ -51,13 +51,13 @@ rm -rf "$WORK_DIR/ws" "$WORK_DIR/db"
 mkdir -p "$WORK_DIR/ws/pkg"
 cp -a "$BLOOD_REPO/std" "$WORK_DIR/ws/std"
 # pkg/tls includes pkg/tls/io
-for p in http schedule tls verify; do
+for p in html http schedule tls verify; do
     cp -a "$BLOOD_REPO/pkg/$p" "$WORK_DIR/ws/pkg/$p"
 done
 cp -a "$SUITE_DIR/blood" "$WORK_DIR/ws/httpbench"
 cat > "$WORK_DIR/ws/workspace.blood" <<'WS'
 Workspace {
-    members: ["std", "pkg/http", "pkg/schedule", "pkg/tls", "pkg/tls/io", "pkg/verify", "httpbench"]
+    members: ["std", "pkg/html", "pkg/http", "pkg/schedule", "pkg/tls", "pkg/tls/io", "pkg/verify", "httpbench"]
 }
 WS
 
@@ -88,8 +88,8 @@ BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 "$WORK_DIR/bin/httpbench-blood-thin" selftes
     --bin "$WORK_DIR/bin/httpbench-fasthttp" \
     --bin "$WORK_DIR/bin/httpbench-cpico" \
     --json "$WORK_DIR/results/parse-500k.json" \
-    -n "blood-0.0.13-release" "taskset -c 2 $WORK_DIR/bin/httpbench-blood-rel parse $WORK_DIR/corpus.bin 500" \
-    -n "blood-0.0.13-thin-lto" "taskset -c 2 $WORK_DIR/bin/httpbench-blood-thin parse $WORK_DIR/corpus.bin 500" \
+    -n "blood-release" "taskset -c 2 $WORK_DIR/bin/httpbench-blood-rel parse $WORK_DIR/corpus.bin 500" \
+    -n "blood-thin-lto" "taskset -c 2 $WORK_DIR/bin/httpbench-blood-thin parse $WORK_DIR/corpus.bin 500" \
     -n "go-nethttp" "env GOMAXPROCS=1 GODEBUG=cpu.avx512=off taskset -c 2 $WORK_DIR/bin/httpbench-nethttp parse $WORK_DIR/corpus.bin 500" \
     -n "go-fasthttp" "env GOMAXPROCS=1 GODEBUG=cpu.avx512=off taskset -c 2 $WORK_DIR/bin/httpbench-fasthttp parse $WORK_DIR/corpus.bin 500" \
     -n "c-picohttpparser" "taskset -c 2 $WORK_DIR/bin/httpbench-cpico parse $WORK_DIR/corpus.bin 500"

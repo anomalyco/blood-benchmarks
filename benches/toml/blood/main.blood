@@ -53,7 +53,7 @@ priv fn splitmix64(z0: u64) -> u64 {
 }
 
 @overflow(wrap)
-priv fn walk(v: toml.TomlValue, depth: u64, mut st: Stats) {
+priv fn walk(v: toml.Value, depth: u64, mut st: Stats) {
     match v {
         .Table { entries } => {
             st.tables += 1u64
@@ -152,7 +152,7 @@ priv fn format_stats(files: u64, iters: u64, st: Stats) -> str {
     out
 }
 
-priv fn split_lines(raw: [u8]) -> Vec<str> fails { toml.TomlError } {
+priv fn split_lines(raw: [u8]) -> Vec<str> fails { toml.Error } {
     let text: str = toml.decode_utf8(raw)?
     let out: Vec<str> = []
     let b: [u8] = text
@@ -180,7 +180,7 @@ priv fn split_lines(raw: [u8]) -> Vec<str> fails { toml.TomlError } {
     out
 }
 
-priv fn parse_ops(raw: [u8]) -> Vec<toml.EditOp> fails { toml.TomlError } {
+priv fn parse_ops(raw: [u8]) -> Vec<toml.EditOp> fails { toml.Error } {
     let lines: Vec<str> = split_lines(raw)?
     let ops: Vec<toml.EditOp> = []
     for li in 0..lines.len() {
@@ -217,7 +217,7 @@ priv fn run_parse(path: str, iters: u64, spec: toml.Spec) -> u8 needs { std.sys.
     let st: Stats = stats_zero()
     let slice: [u8] = data
     for _ in 0..iters {
-        let doc: toml.TomlValue = try { toml.parse_bytes_with(slice, spec)? } catch {
+        let doc: toml.Value = try { toml.parse_bytes_with(slice, spec)? } catch {
             e => { std.sys.Stdio.eprintln("parse error at ${e.line}:${e.col}: ${e.msg}"); return 1 },
         }
         walk(doc, 0u64, mut st)
@@ -265,7 +265,7 @@ priv fn run_parse_batch(list_path: str, iters: u64, spec: toml.Spec) -> u8 needs
     let nf: u64 = blobs.len()
     for _ in 0..iters {
         for i in 0..nf {
-            let doc: toml.TomlValue = try { toml.parse_bytes_with(blobs[i], spec)? } catch {
+            let doc: toml.Value = try { toml.parse_bytes_with(blobs[i], spec)? } catch {
                 e => { std.sys.Stdio.eprintln("parse error in ${paths[i]} at ${e.line}:${e.col}: ${e.msg}"); return 1 },
             }
             walk(doc, 0u64, mut st)

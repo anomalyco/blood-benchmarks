@@ -1268,7 +1268,6 @@ priv fn run_workflows_tasks(
         .with_allow_private_ips(true)
         .with_max_idle_per_host(0)
         .with_max_idle_total(0)
-        .with_cancel_poll_slice_ns(2_000_000)
 
     let cancel_enabled = cancel_at_ms > 0
     let deadline_d = if cancel_enabled { std.time.millis(cancel_at_ms.to_i64()) } else { std.time.seconds(120) }
@@ -1282,7 +1281,7 @@ priv fn run_workflows_tasks(
     if !db_ok {
         init_failed = true
     } else {
-        provide { http.Client.Reactor(cfg) } {
+        provide { tls.Disabled, http.Client.Reactor(cfg) } {
             t0 = std.sys.Clock.now()
             cancel_at_ns = if cancel_enabled { t0 + cancel_at_ms * 1_000_000u64 } else { 0u64 }
             scope {

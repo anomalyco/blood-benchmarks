@@ -2,4 +2,5 @@
 Package {
     name: "imgbench"
     src: "."
+    deps: [Dep { name: "image" }]
 }

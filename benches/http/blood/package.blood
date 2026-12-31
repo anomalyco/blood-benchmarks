@@ -5,6 +5,6 @@ Package {
     src: "."
     entry: "httpbench.main"
     deps: [
-        Dep { name: "http", caps: [.Net] }
+        Dep { name: "http", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
 }

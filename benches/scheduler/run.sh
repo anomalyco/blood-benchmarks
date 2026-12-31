@@ -46,6 +46,7 @@ root=$(CDPATH= cd -P "$here/../.." && pwd -P)
 pin=21cb22747dc430b7e3b1e6e494995be96a04a7bf
 BIN_DIR=${BIN_DIR:-${TMPDIR:-/tmp}/sched-bench-$(id -u)}
 BLOOD=${BLOOD:-blood}
+BLOOD_DEV=${BLOOD_DEV:-blood-dev}
 BLOOD_WRAP=${BLOOD_WRAP:-}
 CC=${CC:-cc}
 GO=${GO:-go}
@@ -94,6 +95,7 @@ executable() {
     case "$1" in /*) printf '%s\n' "$1" ;; */*) printf '%s\n' "$PWD/$1" ;; *) printf '%s\n' "$1" ;; esac
 }
 BLOOD=$(executable "$BLOOD")
+BLOOD_DEV=$(executable "$BLOOD_DEV")
 CC=$(executable "$CC")
 GO=$(executable "$GO")
 CARGO=$(executable "$CARGO")
@@ -163,8 +165,8 @@ eval_wrapper() {
     eval_bin=$BIN_DIR/eval
     status=0
     BLOOD="$BLOOD" BLOOD_WRAP="$BLOOD_WRAP" CC="$CC" \
-        sh "$BLOOD_SRC/bench/scheduler-eval/run.sh" --bin-dir "$eval_bin" \
-        --runs "$RUNS" --warmups "$WARMUPS" --rust rt >"$work/eval" || status=$?
+        "$BLOOD_DEV" bench-scheduler-eval --repo "$BLOOD_SRC" --bin-dir "$eval_bin" \
+        -- --runs "$RUNS" --warmups "$WARMUPS" --rust rt >"$work/eval" || status=$?
     # Omit the upstream host and toolchain banner from shareable output.
     awk '/^w[1-8]  / { rows=1 } rows && !/^host: /' "$work/eval"
     case "$status" in 0|3) ;; *) exit "$status" ;; esac
