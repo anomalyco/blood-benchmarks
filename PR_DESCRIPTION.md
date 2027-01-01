@@ -12,3 +12,10 @@ The suite stays pending until an official qualifying receipt is available.
 The full application is not included. The copied helper attribution and
 license notices are included next to the suite, and the source is also
 available at <https://github.com/bayfitt/blood-reader-iteration>.
+
+The generated README, site, and scoreboard spec are refreshed from the host's
+generators. The host CI now selects this suite, honors its local Blood 0.0.25
+pin, and checks the runner syntax. Editing the shared workflow causes the
+existing workflow policy to schedule the full suite matrix. GitHub marked the
+initial fork run `action_required` before starting any jobs; a maintainer must
+approve Actions for this contribution before its remote checks can run.

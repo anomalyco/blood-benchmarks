@@ -22,6 +22,7 @@ on:
           - order-book
           - parquet
           - pdf-toolkit
+          - reader-text-iteration
           - related-post-gen
           - smhasher3-hash
           - svg-render
@@ -100,8 +101,9 @@ jobs:
         run: |
           sh -n harness/run.sh
           sh -n benches/grep/run.sh
+          sh -n benches/reader-text-iteration/run.sh
           bash benches/lossless/verify.sh
-          python3 -m py_compile harness/gen_site.py harness/gen_charts.py harness/validate_receipts.py benches/grep/run_grep.py benches/http/run_wrk.py
+          python3 -m py_compile harness/gen_site.py harness/gen_charts.py harness/validate_receipts.py benches/grep/run_grep.py benches/http/run_wrk.py benches/reader-text-iteration/scripts/benchmark_iteration.py
 
       - name: Verify chart specs are up to date
         run: python3 -B harness/gen_charts.py --check
@@ -221,6 +223,7 @@ jobs:
         with:
           repo: ${{ env.BLOOD_RELEASE_REPO }}
           token: ${{ secrets.BLOOD_RELEASE_TOKEN || github.token }}
+          version-file: benches/${{ matrix.suite }}/.blood-version
 
       - name: Run blood check, lint, and test for ${{ matrix.suite }}
         env:
