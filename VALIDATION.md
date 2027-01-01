@@ -1,9 +1,9 @@
 # Validation
 
 Base branch: `main` at
-`0e90979cd3e180ba52350dc0aea21c9154237f90`.
+`510e46f8465c8fdc10e6c19ef990510a5fadd637`.
 
-At PR source commit `869af5a6e506afc3efc9b9c443e8ed2d4161308e`,
+At PR source commit `5b1c8fe9b1a12679b9b8a2f8d592902124f391d9`,
 `sh benches/reader-text-iteration/run.sh --smoke` passed with Rust/Cargo
 1.99.1 and Blood 0.0.25. `cargo fmt --check` passed, Cargo reported 13 Rust
 tests passing, Blood `check` passed, `lint` reported 0 findings, and Blood
