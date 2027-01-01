@@ -1,0 +1,24 @@
+[benchmark]
+name = "reader-text-iteration"
+title = "Small Reader Text Slices: Rust vs Blood"
+category = "tooling"
+tier = "idiomatic-safe"
+measurement_tier = "exploratory"
+status = "pending"
+unsafe_allowed = false
+custom_c_ffi_allowed = false
+blood_repo_dep = false
+description = "Four small Reader text-processing helpers tested in Rust and Blood, with source edits, cache-aware test counts, and a local exploratory timing record; no official receipt or headline claim yet."
+
+[source]
+visibility = "public"
+blood_repo = "https://github.com/anomalyco/blood"
+blood_version = "0.0.25"
+blood_release_linux_x86_64_sha256 = "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84"
+rust_version = "1.99.1"
+rust_dependencies = "none"
+
+[runner]
+command = "sh benches/reader-text-iteration/run.sh --smoke"
+measure = "sh benches/reader-text-iteration/run.sh --measure"
+pilot_results = "benches/reader-text-iteration/pilot-results.json"

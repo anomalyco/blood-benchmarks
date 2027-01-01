@@ -1,0 +1,5 @@
+/.benchmark-cache/
+/.benchmark-cold-*/
+/rust/target/
+/blood-store/
+/toolchain/

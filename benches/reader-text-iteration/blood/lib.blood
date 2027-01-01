@@ -1,0 +1,537 @@
+namespace reader_slices
+
+@derive(Copy, Eq)
+pub enum HeadVowelEligibility {
+    Eligible,
+    UnvocalizedHead,
+    NonHebrew,
+}
+
+priv const HEAD_WORD_LIMIT: u64 = 2
+
+priv fn is_hebrew_letter(c: u32) -> bool {
+    (c >= '\u{05d0}' && c <= '\u{05ea}') || (c >= '\u{05f0}' && c <= '\u{05f2}')
+}
+
+priv fn is_hebrew_mark(c: u32) -> bool {
+    (c >= '\u{0591}' && c <= '\u{05bd}')
+        || (c >= '\u{05bf}' && c <= '\u{05c2}')
+        || (c >= '\u{05c4}' && c <= '\u{05c5}')
+        || c == '\u{05c7}'
+}
+
+priv fn is_vowel_mark(c: u32) -> bool {
+    (c >= '\u{05b0}' && c <= '\u{05bb}') || c == '\u{05c7}'
+}
+
+priv fn is_ignored_inside_word(c: u32) -> bool {
+    (c >= '0' && c <= '9')
+        || c == '\u{05f3}'
+        || c == '\u{05f4}'
+        || c == '⁰'
+        || c == '¹'
+        || c == '²'
+        || c == '³'
+        || c == '⁴'
+        || c == '⁵'
+        || c == '⁶'
+        || c == '⁷'
+        || c == '⁸'
+        || c == '⁹'
+}
+
+/// Classify the configured number of leading Hebrew lexical words in visible text.
+pub fn head_vowel_eligibility(text: str) -> HeadVowelEligibility {
+    let word_count: u64 = 0
+    let any_vowel: bool = false
+    let in_word: bool = false
+    let word_has_vowel: bool = false
+    let previous_was_waw: bool = false
+
+    for c in text.chars() {
+        if is_hebrew_letter(c) {
+            in_word = true
+            previous_was_waw = c == 'ו'
+        } else if is_hebrew_mark(c) {
+            if in_word {
+                if is_vowel_mark(c) || (c == '\u{05bc}' && previous_was_waw) {
+                    word_has_vowel = true
+                }
+                previous_was_waw = false
+            }
+        } else if is_ignored_inside_word(c) {
+        } else {
+            if in_word && word_count < HEAD_WORD_LIMIT {
+                if word_has_vowel {
+                    any_vowel = true
+                }
+                word_count += 1
+            }
+            in_word = false
+            word_has_vowel = false
+            previous_was_waw = false
+            if word_count >= HEAD_WORD_LIMIT {
+                break
+            }
+        }
+    }
+
+    if in_word && word_count < HEAD_WORD_LIMIT {
+        if word_has_vowel {
+            any_vowel = true
+        }
+        word_count += 1
+    }
+
+    if word_count == 0 {
+        HeadVowelEligibility.NonHebrew
+    } else if any_vowel {
+        HeadVowelEligibility.Eligible
+    } else {
+        HeadVowelEligibility.UnvocalizedHead
+    }
+}
+
+/// Return whether at least 80% of a nonempty word set has vowel marks.
+pub fn enough_vowels(vowelled: u64, total: u64) -> bool {
+    total > 0 && vowelled >= total - total / 5
+}
+
+priv fn is_latin_letter(c: u32) -> bool {
+    (c >= 'A' && c <= 'Z')
+        || (c >= 'a' && c <= 'z')
+        || (c >= '\u{00c0}' && c <= '\u{024f}')
+        || (c >= '\u{1e00}' && c <= '\u{1eff}')
+}
+
+priv fn is_default_vowel(c: u32) -> bool {
+    c == 'a'
+        || c == 'e'
+        || c == 'i'
+        || c == 'o'
+        || c == 'u'
+        || c == 'A'
+        || c == 'E'
+        || c == 'I'
+        || c == 'O'
+        || c == 'U'
+        || c == 'ā'
+        || c == 'ē'
+        || c == 'ī'
+        || c == 'ō'
+        || c == 'ū'
+        || c == 'Ā'
+        || c == 'Ē'
+        || c == 'Ī'
+        || c == 'Ō'
+        || c == 'Ū'
+}
+
+/// Apply the Reader's default marker replacements and apostrophe cleanup.
+/// Custom cleanup rules and custom vowel lists are outside this prototype.
+pub fn cleanup_default(input: str) -> str fails { std.Malformed } {
+    let rules = [
+        ("%%%e", "e"),
+        ("%%%a", "a"),
+        ("%%%o", "o"),
+        ("%%%i", "i"),
+        ("%%%L", "ē"),
+        ("%%%ō", "ō"),
+        ("%%%u", "u"),
+        ("$$$$$$", "tz"),
+        ("Q", "sh"),
+        ("X", "adōnoi"),
+    ]
+    let output: str = input.clone()
+    for (find, replacement) in rules {
+        if output.contains(find) {
+            output = output.replace(find, replacement)
+        }
+    }
+
+    let cleaned: std.bytes.Bytes = std.bytes.Bytes.with_capacity(output.len())
+    let i: u64 = 0
+    while i < output.len() {
+        let byte: u8 = output.byte(i)
+        if byte == 39u8 && i + 1u64 < output.len() {
+            let next: std.text.Decoded = std.text.decode_char(output, i + 1u64)
+            if is_latin_letter(next.c) && !is_default_vowel(next.c) {
+                i += 1u64
+                continue
+            }
+        }
+        cleaned.push_byte(byte)
+        i += 1u64
+    }
+    cleaned.to_str()?
+}
+
+priv struct Tag {
+    name: str,
+    closing: bool,
+    note_class: Option<str>,
+    body: str,
+}
+
+priv fn find_literal(text: str, needle: str, from: u64) -> Option<u64> {
+    let n: u64 = text.len()
+    let m: u64 = needle.len()
+    if from > n || m > n - from {
+        return Option.None
+    }
+    let at: u64 = from
+    while at + m <= n {
+        let j: u64 = 0
+        let equal: bool = true
+        while j < m {
+            if text.byte(at + j) != needle.byte(j) {
+                equal = false
+                break
+            }
+            j += 1u64
+        }
+        if equal {
+            return Option.Some(at)
+        }
+        at += 1u64
+    }
+    Option.None
+}
+
+priv fn is_reader_whitespace(c: u32) -> bool {
+    (c >= 9 && c <= 13)
+        || c == 32
+        || c == '\u{00a0}'
+        || c == '\u{1680}'
+        || (c >= '\u{2000}' && c <= '\u{200a}')
+        || c == '\u{2028}'
+        || c == '\u{2029}'
+        || c == '\u{202f}'
+        || c == '\u{205f}'
+        || c == '\u{3000}'
+        || c == '\u{feff}'
+}
+
+/// Split visible text with the Reader's whitespace, maqaf, and ASCII hyphen rules.
+pub fn words(input: view str) -> Vec<view str> {
+    let result: Vec<view str> = Vec.new()
+    let start: u64 = 0u64
+    while start < input.len() {
+        let remaining: str = input[start..input.len()].clone()
+        let run_end: u64 = 0u64
+        while run_end < remaining.len() {
+            let decoded: std.text.Decoded = std.text.decode_char(remaining, run_end)
+            if is_reader_whitespace(decoded.c) {
+                break
+            }
+            run_end += decoded.len
+        }
+
+        let run: str = remaining[0u64..run_end].clone()
+        let maqaf_count: u64 = 0u64
+        let penultimate_maqaf: u64 = 0u64
+        let last_maqaf: u64 = 0u64
+        let maqaf_at: u64 = 0u64
+        loop {
+            let .Some(position) = find_literal(run, "־", maqaf_at) else { break }
+            penultimate_maqaf = last_maqaf
+            last_maqaf = position
+            maqaf_count += 1u64
+            maqaf_at = position + "־".len()
+        }
+
+        let end: u64 = if maqaf_count >= 2u64 {
+            penultimate_maqaf + "־".len()
+        } else if maqaf_count == 1u64 {
+            last_maqaf + "־".len()
+        } else {
+            let last_hyphen: u64 = 0u64
+            let has_hyphen: bool = false
+            let hyphen_at: u64 = 0u64
+            loop {
+                let .Some(position) = find_literal(run, "-", hyphen_at) else { break }
+                last_hyphen = position
+                has_hyphen = true
+                hyphen_at = position + 1u64
+            }
+            if has_hyphen {
+                last_hyphen + 1u64
+            } else {
+                let after_space: u64 = run_end
+                while after_space < remaining.len() {
+                    let decoded: std.text.Decoded = std.text.decode_char(remaining, after_space)
+                    if !is_reader_whitespace(decoded.c) {
+                        break
+                    }
+                    after_space += decoded.len
+                }
+                after_space
+            }
+        }
+
+        result.push(move input[start..start + end])
+        start += end
+    }
+    result
+}
+
+priv fn assert_words(input: view str, expected: Vec<view str>) {
+    let actual: Vec<view str> = words(input)
+    assert actual.len() == expected.len()
+    for i in 0u64..expected.len() {
+        assert actual[i] == expected[i]
+    }
+}
+
+priv fn is_markup_space(c: u32) -> bool {
+    (c >= 9 && c <= 13)
+        || c == 32
+        || c == '\u{0085}'
+        || c == '\u{00a0}'
+        || c == '\u{1680}'
+        || (c >= '\u{2000}' && c <= '\u{200a}')
+        || c == '\u{2028}'
+        || c == '\u{2029}'
+        || c == '\u{202f}'
+        || c == '\u{205f}'
+        || c == '\u{3000}'
+}
+
+priv fn skip_space(text: str, at: u64) -> u64 {
+    if at >= text.len() {
+        return 0u64
+    }
+    let decoded: std.text.Decoded = std.text.decode_char(text, at)
+    if is_markup_space(decoded.c) { decoded.len } else { 0u64 }
+}
+
+priv fn trim_start(text: str) -> str {
+    let at: u64 = 0u64
+    while at < text.len() {
+        let len: u64 = skip_space(text, at)
+        if len == 0u64 { break }
+        at += len
+    }
+    text[at..text.len()].clone()
+}
+
+priv fn parse_tag(text: str) -> Option<Tag> {
+    if !text.starts_with("<") {
+        return Option.None
+    }
+    let .Some(end) = find_literal(text, ">", 1u64) else { return Option.None }
+    let raw: str = text[1u64..end].clone()
+    let body: str = text[end + 1u64..text.len()].clone()
+    let closing: bool = raw.starts_with("/")
+    let name_start: u64 = 0u64
+    while name_start < raw.len() && raw.byte(name_start) == 47u8 {
+        name_start += 1u64
+    }
+    while name_start < raw.len() {
+        let len: u64 = skip_space(raw, name_start)
+        if len == 0u64 { break }
+        name_start += len
+    }
+    if name_start >= raw.len() {
+        return Option.None
+    }
+    let name_end: u64 = name_start
+    while name_end < raw.len() {
+        let len: u64 = skip_space(raw, name_end)
+        if len > 0u64 { break }
+        let decoded: std.text.Decoded = std.text.decode_char(raw, name_end)
+        name_end += decoded.len
+    }
+    let name: str = raw[name_start..name_end].clone()
+
+    let note_class: Option<str> = match find_literal(raw, "class=", 0u64) {
+        .Some(class_at) => {
+            let value_at: u64 = class_at + 6u64
+            if value_at >= raw.len() {
+                Option.None
+            } else {
+                let quote: u8 = raw.byte(value_at)
+                if quote != 39u8 && quote != 34u8 {
+                    Option.None
+                } else {
+                    let needle: str = if quote == 39u8 { "'" } else { "\"" }
+                    match find_literal(raw, needle, value_at + 1u64) {
+                        .Some(quote_end) => Option.Some(raw[value_at + 1u64..quote_end].clone()),
+                        .None => Option.None,
+                    }
+                }
+            }
+        },
+        .None => Option.None,
+    }
+    Option.Some(Tag { name, closing, note_class, body })
+}
+
+priv fn has_class(classes: str, wanted: str) -> bool {
+    let at: u64 = 0u64
+    while at < classes.len() {
+        let whitespace: u64 = skip_space(classes, at)
+        if whitespace > 0u64 {
+            at += whitespace
+        } else {
+            let start: u64 = at
+            while at < classes.len() && skip_space(classes, at) == 0u64 {
+                let decoded: std.text.Decoded = std.text.decode_char(classes, at)
+                at += decoded.len
+            }
+            if at > start && classes[start..at] == wanted {
+                return true
+            }
+        }
+    }
+    false
+}
+
+pub fn marked_pair(raw: str) -> Option<(str, str, str)> {
+    let .Some(sup) = parse_tag(raw) else { return Option.None }
+    if sup.name != "sup" || sup.closing {
+        return Option.None
+    }
+    let .Some(marker_end) = find_literal(sup.body, "</sup>", 0u64) else { return Option.None }
+    let marker: str = sup.body[0u64..marker_end].clone()
+    let rest: str = trim_start(sup.body[marker_end + 6u64..sup.body.len()].clone())
+    let .Some(note) = parse_tag(rest) else { return Option.None }
+    if note.closing || (note.name != "i" && note.name != "span") {
+        return Option.None
+    }
+    let .Some(classes) = note.note_class.clone() else { return Option.None }
+    if !has_class(classes, "footnote") {
+        return Option.None
+    }
+    if marker.trim().is_empty() || marker.len() > 48u64 {
+        return Option.None
+    }
+
+    let trailing: str = note.body.clone()
+    let depth: u64 = 1u64
+    loop {
+        let .Some(at) = find_literal(trailing, "<", 0u64) else { break }
+        let .Some(next) = parse_tag(trailing[at..trailing.len()].clone()) else { return Option.None }
+        if next.name == note.name {
+            if next.closing {
+                depth -= 1u64
+            } else {
+                depth += 1u64
+            }
+            if depth == 0u64 {
+                let count: u64 = note.body.len() - trailing.len() + at
+                let body: str = note.body[0u64..count].clone()
+                return Option.Some((marker, body, next.body))
+            }
+        }
+        trailing = next.body
+    }
+    Option.None
+}
+
+test "the head window controls eligibility" {
+    if HEAD_WORD_LIMIT == 2 {
+        assert head_vowel_eligibility("בראשית ברא וַיְהִי") is .UnvocalizedHead
+    } else {
+        assert head_vowel_eligibility("בראשית ברא וַיְהִי") is .Eligible
+    }
+    assert head_vowel_eligibility("בְּרֵאשִׁית בָּרָא אָדָם") is .Eligible
+    assert head_vowel_eligibility("בראשית בָּרָא אָדָם") is .Eligible
+}
+
+test "a single word and non Hebrew text are distinguished" {
+    assert head_vowel_eligibility("בראשית") is .UnvocalizedHead
+    assert head_vowel_eligibility("שָׁלוֹם") is .Eligible
+    assert head_vowel_eligibility("In the beginning 123") is .NonHebrew
+}
+
+test "punctuation maqaf and footnote digits split or join words" {
+    if HEAD_WORD_LIMIT == 2 {
+        assert head_vowel_eligibility("׃(בראשית)־ברא, וַיְהִי") is .UnvocalizedHead
+    } else {
+        assert head_vowel_eligibility("׃(בראשית)־ברא, וַיְהִי") is .Eligible
+    }
+    assert head_vowel_eligibility("בָּרָא־בראשית וַיְהִי") is .Eligible
+    assert head_vowel_eligibility("אָב¹ בֵּן") is .Eligible
+}
+
+test "trope and dagesh are not vowels but shuruq is" {
+    if HEAD_WORD_LIMIT == 2 {
+        assert head_vowel_eligibility("בּ֑ר בּ֑ר וַיְהִי") is .UnvocalizedHead
+    } else {
+        assert head_vowel_eligibility("בּ֑ר בּ֑ר וַיְהִי") is .Eligible
+    }
+    assert head_vowel_eligibility("וּ וּ") is .Eligible
+    assert head_vowel_eligibility("וּ") is .Eligible
+}
+
+test "the vowel threshold is exact and handles large inputs" {
+    assert enough_vowels(4, 5)
+    assert !enough_vowels(3, 5)
+    assert !enough_vowels(0, 0)
+    assert enough_vowels(std.u64.MAX - 1, std.u64.MAX)
+}
+
+test "words preserve and attach unicode whitespace" {
+    assert_words(" \u{00a0}אָב\tבג\u{3000}גד\n", [" \u{00a0}", "אָב\t", "בג\u{3000}", "גד\n"])
+    assert_words("\u{feff}שלום", ["\u{feff}", "שלום"])
+    assert_words("א\u{0085}ב", ["א\u{0085}ב"])
+}
+
+test "words split maqaf runs after the penultimate mark" {
+    assert_words("אָב־בֵן־גִּיל", ["אָב־", "בֵן־", "גִּיל"])
+    assert_words("אב־בן", ["אב־", "בן"])
+}
+
+test "words split hyphen runs after the last ascii hyphen" {
+    assert_words("alpha-beta-gamma", ["alpha-beta-", "gamma"])
+    assert_words("a--b", ["a--", "b"])
+    assert_words("word-", ["word-"])
+}
+
+test "words keep unicode byte boundaries around ascii hyphens" {
+    assert_words("שלום😀-עולם", ["שלום😀-", "עולם"])
+    assert_words("בֵּית־אָב", ["בֵּית־", "אָב"])
+}
+
+test "words handle repeated separators and empty edges" {
+    assert_words("א־־ב", ["א־", "־", "ב"])
+    assert_words("a-b־c-d־e", ["a-b־", "c-d־", "e"])
+    assert_words("א   ב", ["א   ", "ב"])
+    assert_words("   ", ["   "])
+    assert_words("שלום", ["שלום"])
+    assert_words("", [])
+}
+
+test "default cleanup applies marker rules in order" {
+    assert cleanup_default("%%%e%%%a%%%o%%%i%%%L%%%ō%%%u$$$$$$QX")? == "eaoiēōutzshadōnoi"
+    assert cleanup_default("p'r X'ḳ n'ē n'A 'ṿ ''ḳ '9")? == "pr adōnoiḳ n'ē n'A ṿ 'ḳ '9"
+}
+
+test "default cleanup preserves non applicable unicode and punctuation" {
+    assert cleanup_default("שלום Ω \t \n 😀")? == "שלום Ω \t \n 😀"
+    assert cleanup_default("'א '😀 'ı 'É 'İ")? == "'א '😀 ı É İ"
+}
+
+test "marked footnote pairs support nested note markup and reject false positives" {
+    match marked_pair("<sup class=\"footnote-marker\">45</sup><i class=\"footnote\">Source <i>detail</i>.</i> tail") {
+        .Some(pair) => {
+            assert pair.0 == "45"
+            assert pair.1 == "Source <i>detail</i>."
+            assert pair.2 == " tail"
+        },
+        .None => assert false,
+    }
+    match marked_pair("<sup>2</sup><span class='other footnote'>Note <b>body</b>.</span>!") {
+        .Some(pair) => {
+            assert pair.0 == "2"
+            assert pair.1 == "Note <b>body</b>."
+            assert pair.2 == "!"
+        },
+        .None => assert false,
+    }
+    assert marked_pair("<sup>45</sup><i>unmarked</i>") is .None
+    assert marked_pair("<sup>45</sup><b class='footnote'>wrong tag</b>") is .None
+    assert marked_pair("<sup>  </sup><i class='footnote'>empty marker</i>") is .None
+    assert marked_pair("<sup>45</sup><i class='footnote'>no closing tag") is .None
+}
