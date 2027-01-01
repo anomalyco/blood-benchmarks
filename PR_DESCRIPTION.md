@@ -14,10 +14,13 @@ license notices are included next to the suite, and the source is also
 available at <https://github.com/bayfitt/blood-reader-iteration>.
 
 The generated README, site, and scoreboard spec are refreshed from the host's
-generators. Host CI selects this suite, honors its local Blood 0.0.25 pin, and
-checks the shell runner and Rust fixture. The iteration driver is a Rust binary
+generators. Host CI selects this suite, honors its local Blood 0.0.25 pin
+(the root repository pin is 0.0.29), and checks the shell runner and Rust
+fixture. The iteration driver is a Rust binary
 so the repository's no-new-Python ratchet remains intact. Editing the shared
 workflow and install action schedules the full standalone suite matrix. GitHub
-gated the earlier fork run as `action_required` before starting jobs; a
-maintainer must approve Actions for this contribution before its remote checks
-can run.
+gated the earlier fork run as `action_required` before starting jobs, so hosted
+CI needs maintainer approval for this fork.
+
+The latest upstream main CI run for `3834e197` passed all 18 jobs
+([run](https://github.com/anomalyco/blood-benchmarks/actions/runs/53045215462)).
