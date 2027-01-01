@@ -3,10 +3,12 @@
 Base branch: `main` at
 `0e90979cd3e180ba52350dc0aea21c9154237f90`.
 
-The suite source matches the small Rust and Blood slices in the public
-prototype repository. That source has been checked with Rust/Cargo 1.99.1 and
-Blood 0.0.25: Rust formatting passed, 13 Rust tests passed, and Blood `check`,
-`lint`, and 7 Blood tests passed. The normalization FFI spike is not part of
+At PR source commit `869af5a6e506afc3efc9b9c443e8ed2d4161308e`,
+`sh benches/reader-text-iteration/run.sh --smoke` passed with Rust/Cargo
+1.99.1 and Blood 0.0.25. `cargo fmt --check` passed, Cargo reported 13 Rust
+tests passing, Blood `check` passed, `lint` reported 0 findings, and Blood
+reported 13 tests passing. The Rust and Blood source files also match the
+published small-slice prototype; the normalization FFI spike is not part of
 this suite.
 
 The base branch passes the generated-file checks at the SHA above. Adding
