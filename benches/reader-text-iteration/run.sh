@@ -27,7 +27,7 @@ case "${1:-}" in
         )
         ;;
     --measure)
-        exec python3 "$DIR/scripts/benchmark_iteration.py"
+        exec cargo run --locked --manifest-path "$DIR/rust/Cargo.toml" --bin benchmark_iteration
         ;;
     *)
         echo "Usage: $0 --smoke | --measure" >&2

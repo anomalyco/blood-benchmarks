@@ -22,13 +22,13 @@ Reproducible benchmark suite comparing **Blood** against Rust, C, C++, Go, and Z
 
 All 3 charts and every receipt are in the interactive showcase: [`site/index.html`](site/index.html). Charts are regenerated from receipts by `harness/gen_charts.py`.
 
-> **Generated from `results/v0.0.17/`** · Compiler: **`blood 0.0.17 (#e0a1eb2f)`** · Host (from receipts): `AMD EPYC 9554P 64-Core Processor (1/8 vCPU, Linux x86_64)` · Driver: `bbench 0.1.0` · **41 suites** (6 measured, 10 on disk awaiting ingestion, 25 pending without receipt + 5 companion receipts on disk (`clbg-binary-trees-arena.json`, `compile-scale-x64.json`, `film-cli6-aa.json`, `film-cli6.json`, `float-parse.json`)) · **0 `unsafe`** across 111 `.blood` files (3/47 `package.blood` manifests declare non-empty `ffi:`; excludes upstream `std/` `@intrinsic`, `extern service`, and `std.Unsafe` in `anomalyco/blood`).<br>
+> **Generated from `results/v0.0.17/`** · Compiler: **`blood 0.0.17 (#e0a1eb2f)`** · Host (from receipts): `AMD EPYC 9554P 64-Core Processor (1/8 vCPU, Linux x86_64)` · Driver: `bbench 0.1.0` · **42 suites** (6 measured, 10 on disk awaiting ingestion, 26 pending without receipt + 5 companion receipts on disk (`clbg-binary-trees-arena.json`, `compile-scale-x64.json`, `film-cli6-aa.json`, `film-cli6.json`, `float-parse.json`)) · **0 `unsafe`** across 112 `.blood` files (3/48 `package.blood` manifests declare non-empty `ffi:`; excludes upstream `std/` `@intrinsic`, `extern service`, and `std.Unsafe` in `anomalyco/blood`).<br>
 > **Headline verdicts (6 measured):** **1 qualified** (1 faster, 0 slower) · **1 direction-consistent** (1 faster, 0 slower; 1 exploratory (gate gap)) · **2 inconclusive** · **2 unqualified/provisional**.  
 > **Measurement tier (shared VM — exploratory, not bare-metal publishable):** **235/235** met the 4-field config gate (`ABBA/random, ≥10 runs, max_load ≤ 0.5, locked`; 235 raw incl. 0 embedded copies; 0 relaxed; **38/235** with 0 `NOISY` rows) · **Parity:** **233** parity-checked, **2** parity-skipped (`--no-verify` — see `film-cli6.json` (`git-diff-myers`, externally verified over normalized unified hunks)) · **NOISY rows:** **564/887** · **Qualified headline suites:** **1/6** (A/A-gated).  
 > **Compiler optimization:** As of Blood `v0.0.15` (`#7875`), plain `blood --release` defaults to LLVM `-O3` (matching `rustc --release` / `clang -O3`; `v0.0.13`–`v0.0.14` defaulted to `-O1` via `#4735`), while `blood --release --lto=thin` adds ThinLTO at `-O3`. See each suite's site variant label and raw receipt for `--release` (`-O3`) vs `--lto=thin` (`-O3` + ThinLTO) (the summary tables below do not add a separate build-flag column, and most receipts do not record explicit CLI build flags).  
 > **Convention:** `> 1.00×` = Blood faster, `< 1.00×` = Blood slower. Verdicts come from each receipt's `bbench.v1` judge (or paired bootstrap for non-baseline pairs), not a ±5% point-ratio cutoff. Tiers are never mixed. `*` = scope difference vs rival; `†` = synthetic fixture.
 
-### 41-Suite Scoreboard
+### 42-Suite Scoreboard
 
 | Suite | Tier | Headline workload | Blood | Rival | Relative | Verdict | RSS | Bin | Parity | Receipt |
 | :--- | :--- | :--- | ---: | ---: | ---: | :--- | ---: | ---: | :---: | :--- |
@@ -61,6 +61,7 @@ All 3 charts and every receipt are in the interactive showcase: [`site/index.htm
 | [`parquet`](benches/parquet/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`pdf-toolkit`](benches/pdf-toolkit/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`proto`](benches/proto/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
+| [`reader-text-iteration`](benches/reader-text-iteration/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`related-post-gen`](benches/related-post-gen/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`smhasher3-hash`](benches/smhasher3-hash/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
 | [`svg-render`](benches/svg-render/) | Idiomatic safe | Pending (no receipt yet) | — | — | — | pending | — | — | `PENDING` | — |
@@ -213,9 +214,9 @@ python3 harness/gen_charts.py
 python3 harness/gen_site.py
 ```
 
-### Suites requiring `BLOOD_SRC` / external repos (25/41)
+### Suites requiring `BLOOD_SRC` / external repos (25/42)
 
-Of 41 suites, **25** declare `blood_repo_dep = true` or `external_wrapper = true` in `bench.toml` and need a local `anomalyco/blood` checkout (passed via `BLOOD_SRC` or `BLOOD_REPO`; e.g. `benches/json/blood` depends on `bench/jsonbench/` and is staged by `benches/json/run.sh`):
+Of 42 suites, **25** declare `blood_repo_dep = true` or `external_wrapper = true` in `bench.toml` and need a local `anomalyco/blood` checkout (passed via `BLOOD_SRC` or `BLOOD_REPO`; e.g. `benches/json/blood` depends on `bench/jsonbench/` and is staged by `benches/json/run.sh`):
 
 <details><summary>List of suites requiring `BLOOD_SRC` / external repos</summary>
 
